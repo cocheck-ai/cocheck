@@ -38,11 +38,13 @@
  ],
  "page": [
   {
-   "bodyCards": [
-    "Sheet1!D5=SUM(D2:D4)=AVERAGE(D2:D4)"
-   ],
+   "bodyCards": [],
    "buttons": [],
    "cards": [],
+   "chips": [
+    "✎contentSheet1!D5=SUM(D2:D4) → =AVERAGE(D2:D4)",
+    "Not compared"
+   ],
    "heading": "Changed model.xlsx",
    "index": 1,
    "panes": {
@@ -51,11 +53,13 @@
    }
   },
   {
-   "bodyCards": [
-    "Sheet Sheet1 (added)Sheet Sheet1 created: 5 rows by 4 columns, 18 cells (4 formulas)"
-   ],
+   "bodyCards": [],
    "buttons": [],
    "cards": [],
+   "chips": [
+    "✎contentSheet Sheet1",
+    "Not compared"
+   ],
    "heading": "Created book.xlsx",
    "index": 2,
    "panes": {
@@ -64,12 +68,14 @@
    }
   },
   {
-   "bodyCards": [
-    "Sheet1!3:3 (added)1 row inserted after row 2 (now row 3)Column D: =B3*C3 filled down",
-    "Sheet1!D61 cell recalculated: formula unchanged, value changedNot in the pictures: values Excel recalculated from a changed input; the input is what is pictured."
-   ],
+   "bodyCards": [],
    "buttons": [],
    "cards": [],
+   "chips": [
+    "✎contentSheet1!3:3",
+    "✎contentSheet1!D6",
+    "Not compared"
+   ],
    "heading": "Changed book.xlsx",
    "index": 3,
    "panes": {
@@ -78,11 +84,13 @@
    }
   },
   {
-   "bodyCards": [
-    "Sheet Sheet1 (added)Sheet Sheet1 created: 5 rows by 4 columns, 18 cells (4 formulas)"
-   ],
+   "bodyCards": [],
    "buttons": [],
    "cards": [],
+   "chips": [
+    "✎contentSheet Sheet1",
+    "Not compared"
+   ],
    "heading": "Created plan.xlsx",
    "index": 4,
    "panes": {
@@ -91,13 +99,15 @@
    }
   },
   {
-   "bodyCards": [
-    "Sheet1!B357",
-    "Sheet1!D31 cell recalculated: formula unchanged, value changed because of Sheet1!B3Not in the pictures: values Excel recalculated from a changed input; the input is what is pictured.",
-    "Sheet1!D51 cell recalculated: formula unchanged, value changedNot in the pictures: values Excel recalculated from a changed input; the input is what is pictured."
-   ],
+   "bodyCards": [],
    "buttons": [],
    "cards": [],
+   "chips": [
+    "✎contentSheet1!B35 → 7+1",
+    "✎contentSheet1!D5",
+    "+1 · 1 content",
+    "Not compared"
+   ],
    "heading": "Changed plan.xlsx",
    "index": 5,
    "panes": {

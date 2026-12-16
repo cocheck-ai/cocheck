@@ -103,6 +103,46 @@ describe("the routes", () => {
     assert.equal(rows[0]!.text, text);
   });
 
+  it("a preview is the prompt alone: nothing recorded, the note not marked sent, the same text as the record made after it", async () => {
+    const s = await setup();
+    assert.equal((await s.post(`/timeline/${s.task}/review/notes`, { text: "the title is wrong" })).status, 200);
+    const a = await s.post(`/timeline/${s.task}/review/sendback`, { preview: true }), b = await s.post(`/timeline/${s.task}/review/sendback`, { preview: true });
+    assert.equal(a.status, 200, JSON.stringify(a.body));
+    assert.deepEqual(Object.keys(a.body).sort(), ["basis", "prompt", "stops"]);
+    assert.equal(b.body.prompt, a.body.prompt);
+    assert.match(a.body.prompt, /the title is wrong/);
+    assert.equal(s.ledger.sendBacksForTask(s.task).length, 0, "opening twice records nothing");
+    assert.equal(s.ledger.liveNotes(s.task).length, 1, "the note is not marked sent");
+    assert.equal((await s.post(`/timeline/${s.task}/review/sendback`, { preview: "yes" })).status, 400);
+    const r = await s.post(`/timeline/${s.task}/review/sendback`, {});
+    assert.equal(r.body.prompt, a.body.prompt);
+    assert.equal(s.ledger.sendBacksForTask(s.task).length, 1);
+    assert.equal(s.ledger.liveNotes(s.task).length, 0, "recorded: the note went with it");
+  });
+
+  it("a record names the basis its preview answered: a note added, a note edited or a step's verdict changed since is a 409 that records nothing", async () => {
+    const s = await setup();
+    const note = (await s.post(`/timeline/${s.task}/review/notes`, { text: "note A" })).body.id;
+    const basis = async () => (await s.post(`/timeline/${s.task}/review/sendback`, { preview: true })).body.basis as string;
+    const first = await basis();
+    assert.match(first, /^[0-9a-f]{32}$/);
+    assert.equal(await basis(), first, "the same twice");
+    assert.equal((await s.post(`/timeline/${s.task}/review/notes`, { text: "note B" })).status, 200);
+    const late = await s.post(`/timeline/${s.task}/review/sendback`, { basis: first });
+    assert.equal(late.status, 409); assert.equal(late.body.changed, true);
+    assert.equal(s.ledger.sendBacksForTask(s.task).length, 0, "nothing recorded");
+    assert.equal(s.ledger.liveNotes(s.task).length, 2, "no note marked sent");
+    const second = await basis();
+    assert.equal((await s.post(`/timeline/${s.task}/review/notes/${note}`, { text: "note A, edited" })).status, 200);
+    assert.equal((await s.post(`/timeline/${s.task}/review/sendback`, { basis: second })).status, 409, "an edited note");
+    const third = await basis();
+    const ok = await s.post(`/timeline/${s.task}/review/sendback`, { basis: third });
+    assert.equal(ok.status, 200);
+    assert.match(ok.body.prompt, /note A, edited/); assert.match(ok.body.prompt, /note B/);
+    assert.equal(s.ledger.liveNotes(s.task).length, 0);
+    assert.equal((await s.post(`/timeline/${s.task}/review/sendback`, { basis: 5 })).status, 400);
+  });
+
   it("refuses a copy whose text does not end with the send-back's own marker, or whose send-back is not the task's", async () => {
     const s = await setup();
     const r = await s.post(`/timeline/${s.task}/review/sendback`, { note: "x" });
@@ -152,7 +192,7 @@ describe("the page", () => {
     let prompt = "TEMPLATE PROMPT";
     const fetchStub = async (u: string, o?: { method?: string; body?: string }) => {
       if (o?.method === "POST") posts.push({ url: u, body: JSON.parse(o.body ?? "{}") });
-      const json = u.includes("/review/status") ? { stops: {}, passes: null, notes: [{ id: 1, text: "my note", ts: 1, regionId: null, region: null, where: "", picture: false }] } : u.includes("/review/sendback-copy") ? { ok: true } : u.includes("/review/sendback") ? { id: 4, prompt, stops: [], nonce: "ab12cd", marker: marker(7, 4, "ab12cd") } : u.includes("/review/model") ? { task: 7, folder: "w", actors: [], stops: [] } : {};
+      const json = u.includes("/review/status") ? { stops: {}, passes: null, notes: [{ id: 1, text: "my note", ts: 1, regionId: null, region: null, where: "", picture: false }] } : u.includes("/review/sendback-copy") ? { ok: true } : u.includes("/review/sendback") ? (JSON.parse(o?.body ?? "{}").preview === true ? { prompt, stops: [] } : { id: 4, prompt, stops: [], nonce: "ab12cd", marker: marker(7, 4, "ab12cd") }) : u.includes("/review/model") ? { task: 7, folder: "w", actors: [], stops: [] } : {};
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(json)) };
     };
     const document = { body, getElementById: byId, createElement: () => new Node_(), createElementNS: () => new Node_(), createTextNode: () => new Node_(), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: new Node_(), execCommand: (c: string) => { exec.push(c); return true; } };
@@ -170,7 +210,7 @@ describe("the page", () => {
     p.byId("sendback").fire("click");
     await p.settle();
     assert.equal(p.byId("sbtext").value, "TEMPLATE PROMPT");
-    assert.equal(p.byId("sbmarker").textContent, marker(7, 4, "ab12cd"));
+    assert.equal(p.byId("sbmarker").textContent, "", "no follow-up line before Copy records the send-back");
     p.byId("sbtext").value = "TEMPLATE PROMPT, plus my own edit";
     p.byId("sbtext").fire("input");
     // the live refresh: a note is saved, the status route is read again and the page repaints
@@ -201,6 +241,36 @@ describe("the page", () => {
     assert.equal(p.posts.filter((x) => x.url.includes("sendback-copy")).length, 2, "each Copy is its own record");
   });
 
+  it("opening, closing and opening again records nothing; the first Copy records the send-back once, every Copy one copy", async () => {
+    const p = await boot();
+    const sends = () => p.posts.filter((x) => x.url.includes("/review/sendback?")).map((x) => x.body);
+    p.byId("sendback").fire("click"); await p.settle();
+    p.byId("sbclose").fire("click");
+    p.byId("sendback").fire("click"); await p.settle();
+    assert.deepEqual(sends(), [{ preview: true }, { preview: true }], "two previews, no record");
+    p.byId("sbcopy").fire("click"); p.byId("sbcopy").fire("click"); await p.settle();
+    assert.deepEqual(sends(), [{ preview: true }, { preview: true }, {}], "two quick Copies: one send-back");
+    assert.equal(p.byId("sbmarker").textContent, marker(7, 4, "ab12cd"), "its follow-up line shows once recorded");
+    const want = `TEMPLATE PROMPT\n\n${marker(7, 4, "ab12cd")}`;
+    assert.deepEqual(p.copied, [want, want]);
+    assert.deepEqual(p.posts.filter((x) => x.url.includes("sendback-copy")).map((x) => x.body), [{ id: 4, text: want }, { id: 4, text: want }]);
+    p.byId("sbcopy").fire("click"); await p.settle();
+    assert.equal(sends().length, 3, "a later Copy records no second send-back");
+    assert.equal(p.posts.filter((x) => x.url.includes("sendback-copy")).length, 3);
+    p.byId("sbclose").fire("click"); p.byId("sendback").fire("click"); await p.settle(); p.byId("sbcopy").fire("click"); await p.settle();
+    assert.deepEqual(sends().slice(3), [{ preview: true }, {}], "Done, then a new panel copied: a new send-back");
+  });
+
+  it("Done pressed while the first Copy is being recorded does not undo the Copy: the text is copied and the copy is recorded", async () => {
+    const p = await boot();
+    p.byId("sendback").fire("click"); await p.settle();
+    p.byId("sbcopy").fire("click"); p.byId("sbclose").fire("click"); await p.settle();
+    const want = `TEMPLATE PROMPT\n\n${marker(7, 4, "ab12cd")}`;
+    assert.deepEqual(p.copied, [want]);
+    assert.deepEqual(p.posts.filter((x) => x.url.includes("sendback-copy")).map((x) => x.body), [{ id: 4, text: want }]);
+    assert.equal(p.byId("sbout").hidden, true, "and the panel is closed, as asked");
+  });
+
   it("copies nothing and records nothing, never a box-only copy the record would misreport", async () => {
     const p = await boot({ noClipboard: true });
     p.byId("sendback").fire("click");
@@ -211,6 +281,7 @@ describe("the page", () => {
     await p.settle();
     assert.deepEqual(p.exec, [], "no execCommand copy of the box alone");
     assert.equal(p.posts.filter((x) => x.url.includes("sendback-copy")).length, 0, "nothing recorded for a copy that did not happen");
+    assert.deepEqual(p.posts.filter((x) => x.url.includes("/review/sendback?")).map((x) => x.body), [{ preview: true }], "and no send-back");
     assert.match(p.byId("sbmsg").textContent, /Could not copy/);
   });
 });

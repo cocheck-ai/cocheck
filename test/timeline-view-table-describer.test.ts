@@ -31,7 +31,13 @@ describe("describePane on hand-built Views", () => {
     const sh = "a".repeat(64);
     const boxes = boxesOf({ boxes: [{ change: "c1", side: "after", pane: "pic", rect: { x: 50, y: 25, w: 100, h: 50 }, confidence: "pixel" }] }, "c1");
     const d = VT.describePane({ id: "pic", label: "page", picture: { sha: sh, width: 200, height: 100 } }, boxes, "after");
-    assert.deepEqual([d.kind, d.sha, d.rects], ["picture", sh, [{ box: 0, left: 25, top: 25, width: 50, height: 50 }]]);
+    assert.deepEqual([d.kind, d.sha, d.rects!.length, d.rects![0]!.box], ["picture", sh, 1, 0]);
+    // a hair of padding (0.3% of the width at the sides, a quarter of that above and below)
+    const r = d.rects![0]!; for (const [got, want] of [[r.left, 24.7], [r.top, 24.85], [r.width, 50.6], [r.height, 50.3]]) assert.ok(Math.abs(got - want) < 0.01, JSON.stringify(r));
+    // pieces of one line of text (a comma, then a word) are one box; a region on another line keeps its own
+    const line = boxesOf({ boxes: [[10, 10, 2, 4], [15, 8, 40, 8], [10, 40, 40, 8]].map(([x, y, w, h]) => ({ change: "c0", side: "after", pane: "pic", rect: { x, y, w, h }, confidence: "pixel" })) }, "c0");
+    const j = VT.describePane({ id: "pic", label: "page", picture: { sha: sh, width: 200, height: 100 } }, line, "after");
+    assert.equal(j.rects!.length, 2, JSON.stringify(j.rects));
     assert.equal(VT.describePane({ id: "pic", label: "x", picture: { sha: "../etc", width: 2, height: 2 } }, boxes, "after").kind, "card");
     assert.equal(VT.describePane({ id: "pic", label: "x", picture: { sha: sh, width: 0, height: 2 } }, boxes, "after").kind, "card");
     assert.equal(VT.describePane({ id: "e", label: "x" }, [], "after").kind, "card");

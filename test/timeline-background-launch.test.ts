@@ -152,7 +152,7 @@ describe("(2) and (4) in the real page code", () => {
   const helper = (extra: Record<string, unknown>) => ({ id: "agent:1", name: "Helper 1", chip: "1", color: "#e04a4a", parent: "claude", ...extra });
   const stopOf = (id: string, lane: string | null) => ({ id, label: id, lane, head: id });
   const mdl = (h: Record<string, unknown>) => ({ task: 7, folder: "work", actors: [claude, helper(h)], stops: [stopOf("c0", "claude"), stopOf("h0", "agent:1"), stopOf("h1", "agent:1"), stopOf("w", "claude")] });
-  // Column x = 9 + col * 26 + 13: Claude 22, helper 48. Rows are 28 px below the origin's 22 (no start stop; a stop's slot is 28 px), a node's centre at 22 + row * 28 + 14.
+  // Column x = 9 + col * 26 + 13: Claude 22, helper 48. Rows are 28 px below the origin's 28 (no start stop; a stop's slot is 28 px), a node's centre at 28 + row * 28 + 14.
   const ends = (paths: string[], x: number, y: number) => paths.filter((d) => d.endsWith(` L${x},${y}`) || d.includes(` ${x},${y}`));
 
   const uniq = (d: string[]) => [...new Set(d)];
@@ -162,14 +162,14 @@ describe("(2) and (4) in the real page code", () => {
     const merge = withMerge.filter((d) => !noMerge.includes(d));
     assert.equal(merge.length, 1, "exactly one more path: the merge");
     assert.match(merge[0]!, /^M48,/, "leaves the helper's column");
-    assert.match(merge[0]!, / 22,120$/, "ends in Claude's column on the merge row");
+    assert.match(merge[0]!, / 22,126$/, "ends in Claude's column on the merge row");
     assert.deepEqual(noMerge.filter((d) => !withMerge.includes(d)), [], "nothing else moved");
   });
   it("a lane with a start and a merge draws both; one with neither draws neither", async () => {
     const both = uniq((await run(mdl({ startId: "c0", mergeId: "w" }))).paths);
     const none = uniq((await run(mdl({ startId: null, mergeId: null }))).paths);
     assert.equal(both.length, none.length + 2);
-    assert.ok(both.some((d) => d.startsWith("M22,36 ") && d.endsWith(" L48,64")), "the branch leaves Claude's c0 row for the helper's first row");
+    assert.ok(both.some((d) => d.startsWith("M22,42 ") && d.endsWith(" L48,70")), "the branch leaves Claude's c0 row for the helper's first row");
   });
 
   it("(4) no playhead: the current row is marked by its own fill and dot ring, and the rail scrolls to a step's centre", async () => {

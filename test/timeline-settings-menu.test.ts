@@ -47,7 +47,7 @@ const SHA = "a".repeat(64);
 const regionView = (key: string) => ({ change: key, file: "macro.xlsx", engine: "drawn by LibreOffice", kind: "card",
   before: [{ id: "before:p1", label: "Before", picture: { sha: SHA, width: 100, height: 100, page: 1 } }],
   after: [{ id: "after:p1", label: "After", picture: { sha: SHA, width: 100, height: 100, page: 1 } }],
-  boxes: [{ change: key, side: "after", pane: "after:p1", confidence: "pixel", rect: { x: 1, y: 1, w: 5, h: 5 } }], caveats: [] });
+  boxes: [{ change: key, side: "after", pane: "after:p1", confidence: "pixel", rect: { x: 1, y: 1, w: 5, h: 5 } }, { change: `${key}-line`, side: "after", pane: "after:p1", confidence: "exact", line: 1 }], caveats: [] });
 const textView = (key: string) => ({ change: key, file: "fetch.py", engine: "drawn by CoCheck from the lines of the file", kind: "grid",
   before: [{ id: "before:t", label: "fetch.py", text: { lines: [{ n: 1, text: "a = 1", kind: "edit", marks: [] }] } }],
   after: [{ id: "after:t", label: "fetch.py", text: { lines: [{ n: 1, text: "a = 2", kind: "edit", marks: [] }] } }],

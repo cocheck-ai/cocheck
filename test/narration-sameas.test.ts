@@ -25,6 +25,9 @@ const say = (text: string) => ({ type: "text", text });
 const use = (id: string, name = "Agent") => ({ type: "tool_use", id, name, input: { prompt: "p" } });
 const filler = (bytes: number) => j({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: "y".repeat(2000) }] } }).repeat(Math.ceil(bytes / 2100));
 
+/** The words on record for a call, else its line. The words are kept in the record; the page never shows them as the line. */
+const saidOf = (c: Parameters<typeof lineOf>[0] & { narration: { text?: string; source?: string } | null }): string => (c.narration?.source === "agent" && c.narration.text) || lineOf(c).text;
+
 async function setup() {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "cocheck-t070r3-")));
   const home = path.join(root, "home");
@@ -48,7 +51,7 @@ async function setup() {
       ledger.close();
     }
   };
-  const lines = () => Object.fromEntries([...readRecord(rawOps(), []).calls.values()].map((c) => [c.id, lineOf(c).text]));
+  const lines = () => Object.fromEntries([...readRecord(rawOps(), []).calls.values()].map((c) => [c.id, saidOf(c)]));
   const narrations = () => Object.fromEntries([...readRecord(rawOps(), []).calls.values()].map((c) => [c.id, c.narration]));
   return { home, file, rawOps, narrations, lines, pre: (id: string, name?: string) => send("PreToolUse", id, name), post: (id: string, name?: string) => send("PostToolUse", id, name), stop: () => send("Stop", "", undefined, { tool_name: undefined, tool_use_id: undefined, tool_input: undefined }) };
 }
@@ -76,8 +79,8 @@ const op = (id: number, call: string, session: string, narration: unknown, agent
 const said = (text: string) => ({ source: "agent", label: "the agent's own words", text });
 const same = (first: string) => ({ source: "agent", label: "the agent's own words", sameAs: first });
 
-describe("a sibling renders its parallel call's sentence", () => {
-  it("recorded shape, late: both parallel calls render the sentence as their line", async () => {
+describe("a sibling holds its parallel call's sentence", () => {
+  it("recorded shape, late: both parallel calls hold the sentence", async () => {
     const t = await setup();
     await twoAgentsClosedEarly(t);
     assert.equal(t.lines()["toolu_A"], DESC_A);
@@ -88,7 +91,7 @@ describe("a sibling renders its parallel call's sentence", () => {
     assert.equal(t.lines()["toolu_B"], SENTENCE);
   });
 
-  it("not late: the message is in the file at the Pre of both calls; both lines are the sentence", async () => {
+  it("not late: the message is in the file at the Pre of both calls; both hold the sentence", async () => {
     const t = await setup();
     await writeFile(t.file, j({ type: "user", message: { role: "user", content: "go" } }) + asst("m1", say(SENTENCE)) + asst("m1", use("toolu_A")) + asst("m1", use("toolu_B")));
     await t.pre("toolu_A");
@@ -105,7 +108,7 @@ describe("a sibling renders its parallel call's sentence", () => {
     assert.equal(calls.get("B")?.narration?.text, SENTENCE);
   });
 
-  it("a pointer to a call of another session, another lane, a missing call or itself renders no sentence", () => {
+  it("a pointer to a call of another session, another lane, a missing call or itself holds no sentence", () => {
     const ops = [
       op(1, "A", "s1", said(SENTENCE)),
       op(2, "X", "s2", same("A")), // another session
@@ -121,10 +124,10 @@ describe("a sibling renders its parallel call's sentence", () => {
       assert.equal(lineOf(calls.get(id)!).text, `desc ${id}`, id);
       assert.equal(calls.get(id)!.narration?.text, undefined, id);
     }
-    assert.equal(lineOf(calls.get("A")!).text, SENTENCE);
+    assert.equal(saidOf(calls.get("A")!), SENTENCE);
   });
 
-  it("the next message's sentence is never a sibling's line", async () => {
+  it("the next message's sentence is never a sibling's", async () => {
     const t = await setup();
     await twoAgentsClosedEarly(t);
     await appendFile(t.file, asst("m2", say(NEXT), use("toolu_C", "Bash")));

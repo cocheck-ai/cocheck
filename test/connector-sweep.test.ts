@@ -73,7 +73,7 @@ describe("exit (d): a swept task serves its connector step and its MCP card as b
     const first = await shown();
     assert.equal(first.card.status, 200, first.card.body);
     assert.ok(JSON.parse(first.card.body).intent.lines.includes("messageId: M1"));
-    assert.ok(first.page.wordsList.length > 0 || first.page.boxes.length > 0 || first.page.hits.length > 0, "the page drew the step");
+    assert.ok(first.page.chips.length > 0 || first.page.boxes.length > 0 || first.page.hits.length > 0, "the page drew the step");
     const frozen = readdirSync(changesDirOf(rig.home, task)), kept = readdirSync(callsDirOf(rig.home, task));
     assert.ok(frozen.length > 0 && kept.length > 0);
     const tasks = new TaskStore(ledger, rig.home, [createXlsxLayer({ openState: async () => "closed" }), createFilesLayer()], () => Date.now() + skew);

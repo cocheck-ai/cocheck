@@ -207,12 +207,12 @@ describe("release.sh on a good release", () => {
     assert.match(text, /gate-arg .*unpacked[^/]*\/package\s/);
     assert.match(text, /public-gate: clean \(3 files\)/);
   });
-  it("writes the formula: npm registry url, the packed file's sha256, MIT, the public homepage, the tap in the header", () => {
+  it("writes the formula: npm registry url, the packed file's sha256, AGPL-3.0-only, the public homepage, the tap in the header", () => {
     const formula = readFileSync(path.join(s.out, "cocheck.rb"), "utf8");
     const sha = createHash("sha256").update(readFileSync(tarball)).digest("hex");
     assert.match(formula, /^  url "https:\/\/registry\.npmjs\.org\/cocheck\/-\/cocheck-1\.2\.3\.tgz"$/m);
     assert.ok(formula.includes(`sha256 "${sha}"`), formula);
-    assert.match(formula, /^  license "MIT"$/m);
+    assert.match(formula, /^  license "AGPL-3\.0-only"$/m);
     assert.match(formula, /^  homepage "https:\/\/github\.com\/cocheck-ai\/cocheck"$/m);
     assert.match(formula.split("\n").slice(0, 4).join("\n"), /cocheck-ai\/homebrew-tap/);
     assert.doesNotMatch(formula, new RegExp(`${"ano" + "nimation"}|using: :git|revision`));

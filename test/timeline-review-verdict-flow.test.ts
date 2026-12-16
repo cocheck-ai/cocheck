@@ -47,13 +47,15 @@ const mkNode = (tag = "div"): N => new Proxy(new N(tag), { get: (t, k) => (k in 
 const has = (n: N, c: string) => n.className.split(/\s+/).includes(c);
 
 type St = { status: "passed" | "failed" | "not_reviewed"; note: string; stale: boolean; history: unknown[] };
-async function boot(opts: { verdicts?: Record<string, ["passed" | "failed", string?]>; hash?: string; reduced?: boolean; live?: boolean; superseded?: string[]; notes?: unknown[] } = {}) {
+async function boot(opts: { verdicts?: Record<string, ["passed" | "failed", string?]>; hash?: string; reduced?: boolean; live?: boolean; superseded?: string[]; notes?: unknown[]; holdViews?: string[] } = {}) {
   const nodes = new Map<string, N>();
   const byId = (id: string): N => { if (!nodes.has(id)) { const n = mkNode(); n.attrs.id = id; nodes.set(id, n); } return nodes.get(id)!; };
   const loc = { search: "?t=tok", pathname: "/timeline/7/page", hash: opts.hash ?? "#1" };
   const handlers: Record<string, (e: unknown) => void> = {};
   const timers: Array<{ f: () => void; ms: number }> = [];
   const polls: Array<() => void> = [];
+  /* views named in holdViews answer only once released: a step the server is still drawing */
+  const held: Array<() => void> = [];
   const posts: Array<{ stop: string; status: string; note: string }> = [];
   const submits: unknown[] = [];
   const stops: Record<string, St> = {};
@@ -62,7 +64,7 @@ async function boot(opts: { verdicts?: Record<string, ["passed" | "failed", stri
   const summary = () => ({ anyFailed: Object.values(stops).some((s) => s.status === "failed"), submit: { blocking: [], superseded: opts.superseded ?? [], notReviewed: Object.keys(stops).filter((k) => stops[k]!.status === "not_reviewed"), eligible: true } });
   const json = (v: unknown, ok = true) => ({ ok, status: ok ? 200 : 400, json: async () => v });
   const body = mkNode(); body.getAttribute = (() => "7") as never;
-  const document = { body, getElementById: byId, createElement: (t: string) => mkNode(t), createElementNS: (_: string, t: string) => mkNode(t), createTextNode: (t: string) => { const n = mkNode("#text"); n._text = t; n.nodeType = 3; return n; }, querySelectorAll: () => [] };
+  const document = { body, getElementById: byId, createElement: (t: string) => mkNode(t), createElementNS: (_: string, t: string) => mkNode(t), createTextNode: (t: string) => { const n = mkNode("#text"); n._text = t; n.nodeType = 3; return n; }, querySelectorAll: (q: string) => (q === ".row" ? byId("tl").children.filter((n) => has(n, "row")) : []) };
   const g: Record<string, unknown> = { document, location: loc, history: { replaceState(_a: unknown, _b: unknown, u: string) { loc.hash = u.includes("#") ? u.slice(u.indexOf("#")) : ""; } }, innerWidth: 1600, URLSearchParams, console, navigator: {},
     ...(opts.reduced === undefined ? {} : { matchMedia: (q: string) => ({ matches: opts.reduced === true && q === "(prefers-reduced-motion: reduce)" }) }),
     addEventListener: (k: string, f: (e: unknown) => void) => { handlers[k] = f; }, setInterval: () => 0, clearInterval() {},
@@ -80,6 +82,7 @@ async function boot(opts: { verdicts?: Record<string, ["passed" | "failed", stri
         return json({ stop: b.stop, state: stops[b.stop], ...summary() });
       }
       if (u.includes("/review/submit")) { submits.push(JSON.parse(init!.body!)); return json({ submitted: true, n: 1, label: "soft sign-off, not verified" }); }
+      if (opts.holdViews?.some((k) => u.includes(`/view/${k}`))) await new Promise<void>((r) => held.push(r));
       if (u.includes("/view/")) return json({ change: "x", file: "f", engine: "e", kind: "card", before: [], after: [], boxes: [], caveats: [] });
       return json({}, false);
     } };
@@ -88,13 +91,14 @@ async function boot(opts: { verdicts?: Record<string, ["passed" | "failed", stri
   for (const f of ["view-table.js", "review.js"]) vm.runInContext(await readFile(new URL(`../src/timeline/rail/assets/${f}`, import.meta.url), "utf8"), ctx, { filename: f });
   const settle = () => new Promise((r) => setTimeout(r, 30));
   await settle(); await settle();
-  const press = async (k: string, target: unknown = { tagName: "BODY" }) => { let prevented = false; handlers.keydown!({ key: k, target, preventDefault() { prevented = true; } }); await settle(); return prevented; };
+  const press = async (k: string, target: unknown = { tagName: "BODY" }, extra: Record<string, unknown> = {}) => { let prevented = false; handlers.keydown!({ key: k, target, preventDefault() { prevented = true; }, ...extra }); await settle(); return prevented; };
+  const release = async () => { held.splice(0).forEach((f) => f()); await settle(); };
   const h1 = () => byId("h1").textContent;
   // the step on show, read from its heading (every step's heading differs here)
   const on = () => (h1() === "Rerun the fetch" ? "hdr" : model.stops.find((s) => (s.title ?? s.head) === h1())?.id);
   const expire = () => { timers.splice(0).forEach((t) => t.f()); };
   const poll = async () => { const f = polls.pop(); assert.ok(f, "a poll is scheduled"); f(); await settle(); };
-  return { byId, press, settle, poll, posts, submits, stops, on, h1, expire, loc };
+  return { byId, press, release, settle, poll, posts, submits, stops, on, h1, expire, loc };
 }
 
 describe("no start stop; the page opens on the first request", () => {
@@ -495,5 +499,117 @@ describe("bar Pass/Fail clicks on a header over mixed verdicts", () => {
     const r = await boot({ verdicts: { b: ["failed", "x"] }, hash: "#3" });
     r.byId("pbfail").click(); await r.settle();
     assert.deepEqual(r.posts.map((x) => [x.stop, x.status]), [["chg-b", "not_reviewed"]]);
+  });
+});
+
+describe("a half-written fail note is never thrown away", () => {
+  const write = async (p: Awaited<ReturnType<typeof boot>>, text: string) => { await p.press("f"); p.byId("vnote").value = text; };
+  const row = (p: Awaited<ReturnType<typeof boot>>, label: RegExp) => p.byId("tl").children.find((n) => has(n, "row") && label.test(n.textContent))!;
+
+  it("moving to another step and back brings the box back open with the words, and the rail marks the step meanwhile", async () => {
+    const p = await boot({ hash: "#1" });
+    await write(p, "The total is off by");
+    p.byId("pbnext").click(); await p.settle();
+    assert.notEqual(p.on(), "chg-a");
+    assert.equal(p.byId("pcomp").hidden, true, "the box belongs to the other step");
+    assert.equal(p.byId("vnote").value, "");
+    assert.equal(row(p, /a\.txt/).attrs["data-draft"], "true", "the step shows it holds a draft");
+    p.byId("pbprev").click(); await p.settle();
+    assert.equal(p.on(), "chg-a");
+    assert.equal(p.byId("pcomp").hidden, false, "open again, as it was left");
+    assert.equal(p.byId("vnote").value, "The total is off by");
+    assert.deepEqual(p.posts, [], "a draft is never a verdict");
+  });
+
+  it("each step keeps its own draft", async () => {
+    const p = await boot({ hash: "#1" });
+    await write(p, "about a");
+    p.byId("pbnext").click(); await p.settle();
+    const second = p.on();
+    await write(p, "about the next one");
+    p.byId("pbprev").click(); await p.settle();
+    assert.equal(p.byId("vnote").value, "about a");
+    p.byId("pbnext").click(); await p.settle();
+    assert.equal(p.on(), second);
+    assert.equal(p.byId("vnote").value, "about the next one");
+  });
+
+  it("Escape closes the box and keeps the words for the next time, here and after a visit to another step", async () => {
+    const p = await boot({ hash: "#1" });
+    await write(p, "Off by one");
+    p.byId("vnote").fire("keydown", { key: "Escape" }); await p.settle();
+    assert.equal(p.byId("pcomp").hidden, true);
+    await p.press("f");
+    assert.equal(p.byId("vnote").value, "Off by one");
+    p.byId("vnote").fire("keydown", { key: "Escape" }); await p.settle();
+    p.byId("pbnext").click(); await p.settle(); p.byId("pbprev").click(); await p.settle();
+    assert.equal(p.byId("pcomp").hidden, true, "closed by hand, so it stays closed");
+    await p.press("f");
+    assert.equal(p.byId("vnote").value, "Off by one");
+  });
+
+  it("saving ends the draft, and so does emptying the box", async () => {
+    const p = await boot({ hash: "#1" });
+    await write(p, "Wrong");
+    p.byId("vfailgo").click(); await p.settle();
+    assert.deepEqual(p.posts, [{ stop: "chg-a", status: "failed", note: "Wrong" }]);
+    assert.notEqual(row(p, /a\.txt/).attrs["data-draft"], "true");
+    p.byId("pbfail").click(); await p.settle(); // clears the fail
+    await p.press("f");
+    assert.equal(p.byId("vnote").value, "", "no old words");
+    p.byId("vnote").value = "x"; p.byId("vnote").fire("keydown", { key: "Escape" }); await p.settle();
+    await p.press("f"); p.byId("vnote").value = ""; p.byId("vnote").fire("keydown", { key: "Escape" }); await p.settle();
+    assert.notEqual(row(p, /a\.txt/).attrs["data-draft"], "true");
+  });
+
+  it("an edit of a saved fail note survives a visit to another step too", async () => {
+    const p = await boot({ hash: "#1", verdicts: { a: ["failed", "first"] } });
+    p.byId("vstat").click(); await p.settle();
+    assert.equal(p.byId("vnote").value, "first");
+    p.byId("vnote").value = "first, and more";
+    p.byId("pbnext").click(); await p.settle(); p.byId("pbprev").click(); await p.settle();
+    assert.equal(p.byId("vnote").value, "first, and more");
+    assert.deepEqual(p.posts, []);
+  });
+});
+
+describe("one press, one step", () => {
+  it("a held P passes one step only", async () => {
+    const p = await boot({ hash: "#1" });
+    await p.press("p");
+    const at = p.on();
+    for (let i = 0; i < 5; i++) assert.equal(await p.press("p", undefined, { repeat: true }), true, "taken, and nothing done");
+    assert.equal(p.posts.length, 1, JSON.stringify(p.posts));
+    assert.equal(p.on(), at);
+    await p.press("p");
+    assert.equal(p.posts.length > 1, true, "a new press counts");
+  });
+
+  it("a held F opens the note once and types nothing into it; a held U undoes once", async () => {
+    const p = await boot({ hash: "#1" });
+    await p.press("f");
+    assert.equal(p.byId("vnote").fire("keydown", { key: "f", repeat: true }), true, "the repeat is not typed");
+    assert.equal(p.byId("vnote").fire("keydown", { key: "f" }), false, "a new press is");
+    assert.equal(p.byId("vnote").fire("keydown", { key: "f", repeat: true }), false, "and so is holding it then");
+    p.byId("vnote").fire("keydown", { key: "Escape" }); await p.settle();
+    await p.press("p"); const n = p.posts.length;
+    await p.press("u", undefined, { repeat: true });
+    assert.equal(p.posts.length, n, "a repeat undoes nothing");
+  });
+
+  it("a verdict waits for the step to be on screen", async () => {
+    const p = await boot({ hash: "#1", holdViews: ["d"] });
+    await p.press("p"); await p.press("p");
+    assert.equal(p.on(), "chg-d");
+    const n = p.posts.length;
+    await p.press("p");
+    assert.equal(p.posts.length, n, "nothing is passed unseen");
+    assert.match(p.byId("pbmsg").textContent, /loading/i, "and the bar says why");
+    p.byId("pbpass").click(); await p.settle();
+    assert.equal(p.posts.length, n, "nor by the button");
+    await p.release();
+    assert.equal(p.byId("pbmsg").textContent, "", "the line goes when the step is there");
+    await p.press("p");
+    assert.equal(p.posts.at(-1)!.stop, "chg-d");
   });
 });

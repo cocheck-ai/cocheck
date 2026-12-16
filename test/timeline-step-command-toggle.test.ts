@@ -76,17 +76,16 @@ const toggles = (n: N) => n.descendants().filter((x) => x.tag === "button" && /(
 const pres = (n: N) => n.descendants().filter((x) => x.tag === "pre");
 const stepHash = (m: RailModel) => "#" + m.stops.findIndex((s) => s.change);
 
-describe("a file step shows the credited call's description and a collapsed command", () => {
+describe("a file step shows a collapsed command and no sentence", () => {
   it("the shell has the slot under the heading", () => { assert.match(renderReviewShell(7), /id="hcalls"/); });
-  it("one shell call: description shown, collapsed, a click fetches the route and shows the server's text", async () => {
+  it("one shell call: the button alone, collapsed, a click fetches the route and shows the server's text", async () => {
     const model = build(["c1"]);
     assert.doesNotMatch(JSON.stringify(model), /RAWSECRET/, "the model carries no command");
     const fetched: string[] = [];
     const p = await open(model, fetched, stepHash(model));
     const box = p.byId("hcalls");
     assert.equal(box.hidden, false);
-    assert.match(box.textContent, /Initialize npm and git/);
-    assert.doesNotMatch(box.textContent, /Create the module/);
+    assert.equal(box.textContent, "Show command", "no sentence beside it");
     const btn = toggles(box); assert.equal(btn.length, 1); assert.equal(btn[0]!.textContent, "Show command");
     assert.equal(pres(box)[0]!.hidden, true, "collapsed by default");
     assert.equal(fetched.some((u) => /\/command/.test(u)), false, "nothing fetched before the click");
@@ -97,11 +96,11 @@ describe("a file step shows the credited call's description and a collapsed comm
     assert.doesNotMatch(box.textContent, /RAWSECRET/);
     assert.equal(btn[0]!.textContent, "Hide command");
   });
-  it("two credited calls: each listed with its own toggle", async () => {
+  it("two credited calls: the first is the button alone, the other is listed inside it, each with its own toggle", async () => {
     const model = build(["c1", "c2"]);
     const p = await open(model, [], stepHash(model));
     const box = p.byId("hcalls");
-    assert.match(box.textContent, /Initialize npm and git/); assert.match(box.textContent, /Create the module/);
+    assert.doesNotMatch(box.textContent, /Initialize npm and git/); assert.match(box.textContent, /Create the module/);
     assert.equal(toggles(box).length, 2);
   });
   it("no credited call: nothing shown, and moving to it from a credited step clears the slot", async () => {
@@ -119,12 +118,11 @@ describe("W-C3: a call that ran no command has no Show command link", () => {
     const input = { taskId: 1, build: "b", ops, fileStates: [st], folder: "/w", valuesExpiredAt: null, removals: [], stored: new Map<string, number>(), formats: new Map([[st.id, FMT]]), quickLook: false, host: "claude" } as TimelineInput;
     return buildRailModel(JSON.parse(JSON.stringify(buildTimeline(input))) as Timeline);
   };
-  it("the Write call is listed with no toggle; the shell call beside it keeps its toggle (a real command never loses its link)", async () => {
+  it("the Write call has nothing to open; the shell call beside it keeps its toggle (a real command never loses its link)", async () => {
     const model = withWrite();
     const p = await open(model, [], stepHash(model));
     const box = p.byId("hcalls");
-    assert.match(box.textContent, /Create the module/);
-    assert.match(box.textContent, /Run it/);
+    assert.equal(box.textContent, "Show command");
     assert.equal(toggles(box).length, 1, "only the shell call has a Show command link");
     assert.equal(pres(box).length, 1);
   });

@@ -113,7 +113,7 @@ describe("a connector's image picture is lifted at freeze, served by CoCheck, dr
     assert.equal(srcs.after!.src, `cpic/${sha256Hex(after)}`);
     assert.equal(srcs.after!.width, 2, "a missing size is read from the PNG header");
     assert.equal(srcs.after!.height, 2);
-    assert.deepEqual(doc.pictures.map((p: { src: string }) => p.src), [srcs.before!.src, srcs.after!.src], "served as frozen");
+    assert.deepEqual(doc.views.flatMap((v: { before: string; after: string }) => [v.before, v.after]), [srcs.before!.src, srcs.after!.src], "served as frozen, paired into one view");
 
     for (const [side, bytes] of [["before", before], ["after", after]] as const) {
       const got = await s.get(`/timeline/${s.task}/cpic/${sha256Hex(bytes)}`);

@@ -1,6 +1,7 @@
 import { finishPictures } from "./timeline/rail/made-pictures.ts";
 import { connectorRowDoc } from "./connector/row-doc.ts";
-import { readFrozen, readPicture } from "./connector/frozen.ts";
+import { decodeJpeg } from "./connector/jpeg-pixels.ts";
+import { CPIC_SRC, pictureType, readFrozen, readPicture } from "./connector/frozen.ts";
 import { isKeyMissing, plainSizeOf, readSealed, SealError } from "./seal.ts";
 import { afterCreateCall, afterSnapshot, afterSnapshotSerial, OUTCOME_REASON } from "./connector/after-snapshot.ts";
 import { MAX_CALL_ANSWER_BYTES } from "./connector/subjects.ts";
@@ -36,7 +37,7 @@ import { renderGenericPage } from "./timeline/page.ts";
 import { rendererFor } from "./timeline/render/registry.ts";
 import { wholeViewFor } from "./timeline/render/whole.ts";
 import { storeDirOf } from "./states.ts";
-import { cropPng, cropPngPath, pngInfo } from "./timeline/render/png-crop.ts";
+import { cropPng, cropPngPath, cropRgb, cropRgbPath, pngInfo } from "./timeline/render/png-crop.ts";
 import { regionsDirOf } from "./states.ts";
 import { withDeliveryCopies } from "./region-delivery.ts";
 import { MAX_REGION_LINES, regionPicturePath, regionsById, regionsForVerdict, type RegionRef } from "./timeline/rail/regions.ts";
@@ -50,7 +51,7 @@ import { buildRailModel, movePairs, type MoveRecord, type RailModel } from "./ti
 import { liveState } from "./timeline/rail/live.ts";
 import { listTracked, type Tracking } from "./tracking.ts";
 import { afterSignoff, buildPasses } from "./timeline/rail/passes.ts";
-import { carryMoved, changesByStop, stopIdentities, summarize, verdictEvents } from "./timeline/rail/stop-status.ts";
+import { carryMoved, changesByStop, stopIdentities, summarize, verdictEvents, type StopState } from "./timeline/rail/stop-status.ts";
 import { buildSendBack, followUpMarker } from "./timeline/rail/send-back.ts";
 import type { FormatLayer } from "./formats/layer.ts";
 import { readPreferences, updatePreferences } from "./preferences.ts";
@@ -74,7 +75,7 @@ import { chooseOpenTask, readOpenRecords, type OpenChoice } from "./open-pick.ts
  *   GET  /timeline/<task>/call/<id>/command?t=<token>   one call's raw command, for an explicit expand (never in the timeline body)
  *   GET  /timeline/<task>/preview/<sha>?t=<token>       the stored bytes of one of the task's image states (png, jpg, gif, webp, svg), by content hash
  *   GET  /timeline/<task>/pdfpage/<sha>/<page>?t=<token>   page <page> (1-based) of a stored PDF state, drawn by macOS PDFKit (the pictures of a PDF view)
- *   GET  /timeline/<task>/cpic/<sha>?t=<token>          a connector's PNG picture, lifted out of its frozen answer into the task's sealed store
+ *   GET  /timeline/<task>/cpic/<sha>?t=<token>          a connector's PNG or JPEG picture, lifted out of its frozen answer into the task's sealed store
  *   GET  /timeline/<task>/region/<id>?t=<token>         the PNG of one region the person drew on a picture
  *   POST /timeline/<task>/review/region?t=<token>       records one region (a picture crop, a cell range or a line range) of a change's before or after state; answers {id, where, picture}
  *   GET  /timeline/<task>/view/<change key>?t=<token>   one change drawn by its format's renderer: panes, exact boxes, caveats (src/timeline/render/)
@@ -82,8 +83,9 @@ import { chooseOpenTask, readOpenRecords, type OpenChoice } from "./open-pick.ts
  *   GET  /timeline/<task>/review?t=<token>              the g-rail review page (shell; its script and CSS come from /timeline-assets/)
  *   GET  /timeline/<task>/review/model?t=<token>        the railroad and moments of the task, built from the timeline body
  *   GET  /timeline/<task>/review/status?t=<token>       each stop's review status (not reviewed, passed, failed) with its history, and the failed list; the passes: markers and stop tags
+ *   POST /timeline/<task>/review/name?t=<token>         {name} -> {name}: the person names the session; an empty name takes theirs back
  *   POST /timeline/<task>/review/verdict?t=<token>      {stop, status, note} -> the stop's new state; the person's own page only, no CLI, MCP or agent path
- *   POST /timeline/<task>/review/sendback?t=<token>     {note?, notes?: boolean} -> the fix prompt for the failed stops and the optional overall note, recorded in the ledger, with its nonce and follow-up marker line
+ *   POST /timeline/<task>/review/sendback?t=<token>     {note?, notes?: boolean, preview?: boolean, basis?: string} -> the fix prompt for the failed stops and the optional overall note, recorded in the ledger, with its nonce and follow-up marker line (preview: the prompt and its basis alone, nothing recorded; basis: record only if it still covers the same, else 409)
  *   POST /timeline/<task>/review/sendback-copy?t=<token> {id, text} -> one row in send_back_copies: the exact text the person copied
  *   POST /timeline/<task>/review/submit?t=<token>       {acknowledge?: [stop ids]} -> a soft sign-off; refused when a stop is failed or the not-reviewed set is not acknowledged
  *   GET  /timeline-assets/<name>                        the review page's script, CSS and fonts (a fixed list; no data in them)
@@ -493,9 +495,10 @@ async function handleView(ledger: Ledger, home: string, deps: TimelineDeps, res:
   // A connector row (its timeline change carries a diff object) reaches the page as the same cocheck.changes/1 document, plus `source`; no renderer is chosen by the subject's name.
   if (change.diff !== undefined) {
     const rowBefore = await read("before", shas[0]!), rowAfter = await read("after", shas[1]!);
-    const made = await connectorRowDoc(change.diff, { before: rowBefore, after: rowAfter, readFrozen: (ref) => readFrozen(home, taskId, ref) });
+    const made = await connectorRowDoc(change.diff, { before: rowBefore, after: rowAfter, readFrozen: (ref) => readFrozen(home, taskId, ref), readPicture: async (src) => { const m = CPIC_SRC.exec(src); return m === null ? undefined : readPicture(home, taskId, m[1]!); } });
     const viewer = activeViewServer();
-    const doc = finishPictures(made, { before: rowBefore, after: rowAfter, ...(viewer === undefined ? {} : { mint: (h: string) => viewer.mint(h) }) });
+    // a served v2 list names its pictures by CoCheck's own store addresses; only CoCheck's own v1 drawing has pictures to finish
+    const doc = !("pictures" in made) ? made : finishPictures(made, { before: rowBefore, after: rowAfter, ...(viewer === undefined ? {} : { mint: (h: string) => viewer.mint(h) }) });
     return send(res, 200, JSON.stringify(doc), "application/json; charset=utf-8", { "cache-control": "private, no-store" });
   }
   // The renderer chosen for the file says whether it has a whole-file view (pages, lines, or a claimed type's card); no ending is named here.
@@ -551,12 +554,24 @@ async function handlePdfPage(ledger: Ledger, home: string, res: http.ServerRespo
 }
 
 /**
- * GET /timeline/<task>/cpic/<sha>. A connector's PNG picture, lifted out of its answer when the step was frozen (src/connector/frozen.ts). Served only
+ * GET /timeline/<task>/cpic/<sha>. A connector's PNG or JPEG picture, lifted out of its answer when the step was frozen (src/connector/frozen.ts). Served only
  * when one of the task's own frozen change lists names `cpic/<sha>` on a row that is not secret (by name, or by the bytes of any secret-named file in
- * the task), and the sealed bytes still hash to the name and read as a PNG. Nothing in the URL is ever a path.
+ * the task), and the sealed bytes still hash to the name and read as a PNG or JPEG, which is the type they are served as. Nothing in the URL is ever a path.
  */
 async function handleConnectorPicture(ledger: Ledger, home: string, res: http.ServerResponse, taskId: number, sha: string): Promise<void> {
-  if ((ledger.valuesExpiredAt(taskId) ?? null) !== null) return sendJson(res, 410, { error: "This task's values expired, and the pictures went with them.", expired: true });
+  const got = await connectorPicture(ledger, home, taskId, sha);
+  if (!("picture" in got)) return sendJson(res, got.status, got.body);
+  return send(res, 200, got.picture, pictureType(got.picture), { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
+}
+
+const CPIC_SHA = /^[0-9a-f]{64}$/;
+
+/**
+ * The one serve rule for a connector's picture: the cpic route and the region route both go through it, so a region is cut only from a picture the
+ * page itself could be shown.
+ */
+async function connectorPicture(ledger: Ledger, home: string, taskId: number, sha: string): Promise<{ picture: Buffer } | { status: number; body: Record<string, unknown> }> {
+  if ((ledger.valuesExpiredAt(taskId) ?? null) !== null) return { status: 410, body: { error: "This task's values expired, and the pictures went with them.", expired: true } };
   const states = ledger.fileStatesForTask(taskId);
   const secretShas = secretShasOf(states.map((r) => ({ path: r.filePath, sha: r.sha256, prev: r.prevSha256, note: r.note })));
   const refs = new Set(states.filter((r) => typeof r.changesSha256 === "string" && !isSecretPath(r.filePath) && !secretShas.has(r.sha256) && (r.prevSha256 === null || !secretShas.has(r.prevSha256))).map((r) => r.changesSha256!));
@@ -567,18 +582,18 @@ async function handleConnectorPicture(ledger: Ledger, home: string, res: http.Se
       const doc = await readFrozen(home, taskId, ref) as { pictures?: unknown };
       if (Array.isArray(doc.pictures) && doc.pictures.some((p) => p !== null && typeof p === "object" && (p as { src?: unknown }).src === want)) { named = true; break; }
     } catch (error) {
-      if (isKeyMissing(error)) return sendJson(res, 500, { error: (error as Error).message, code: "KEY_MISSING" });
+      if (isKeyMissing(error)) return { status: 500, body: { error: (error as Error).message, code: "KEY_MISSING" } };
     }
   }
-  if (!named) return sendJson(res, 404, { error: "not found" });
-  let png: Buffer | undefined;
+  if (!named) return { status: 404, body: { error: "not found" } };
+  let picture: Buffer | undefined;
   try {
-    png = await readPicture(home, taskId, sha);
+    picture = await readPicture(home, taskId, sha);
   } catch (error) {
-    return sendJson(res, 500, { error: (error as Error).message, code: "KEY_MISSING" });
+    return { status: 500, body: { error: (error as Error).message, code: "KEY_MISSING" } };
   }
-  if (png === undefined) return sendJson(res, 404, { error: "not found" });
-  return send(res, 200, png, "image/png", { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
+  if (picture === undefined) return { status: 404, body: { error: "not found" } };
+  return { picture };
 }
 
 /**
@@ -612,6 +627,10 @@ async function renderStatePage(ledger: Ledger, home: string, taskId: number, sha
  * the optional overall note (text, 2000 characters at most): the prompt carries it and the ledger records it with the send-back, with
  * or without failed stops. With no failed stop and no note the answer is 409 and nothing is recorded. Same rules as every state-changing POST
  *. Nothing is spawned: the person copies the text to their own agent.
+ *
+ * `preview: true` builds the same prompt and records nothing: no send-back row, no link, no note marked sent, no activity, and no picture copied into
+ * the task folder (each copy's path is only named, see withDeliveryCopies' plan). The page opens its Send back panel with a preview and records the
+ * send-back when the person presses Copy, so the prompt it then records names the very paths the person was shown.
  */
 const NOT_TRACKING_SENTENCE = "CoCheck was not tracking when this was written; ask the person to start tracking before you fix it.";
 
@@ -625,6 +644,9 @@ async function handleSendBack(ledger: Ledger, home: string, deps: TimelineDeps, 
   if (note.length > 2000) {
     return sendJson(res, 400, { error: "The note is too long (2000 characters at most)." });
   }
+  if (body.preview !== undefined && typeof body.preview !== "boolean") return sendJson(res, 400, { error: "preview must be true or false" });
+  const preview = body.preview === true;
+  if (body.basis !== undefined && typeof body.basis !== "string") return sendJson(res, 400, { error: "basis must be text" });
   const regionIds = regionIdsOf(body);
   if (typeof regionIds === "string") return sendJson(res, 400, { error: regionIds });
   const regionProblem = regionIds.length === 0 ? undefined : ledger.regionLinkProblem(taskId, regionIds, null);
@@ -644,15 +666,25 @@ async function handleSendBack(ledger: Ledger, home: string, deps: TimelineDeps, 
   }
   // Each failed stop's regions are the ones linked to its latest verdict; the overall ones are the ids this send-back is given.
   const verdictRows = ledger.stopVerdictsForTask(taskId);
+  const carried = carryMoved(model, timeline, verdictRows).rows;
+  // What this send-back covers, by the record's own row ids: each failed stop with its latest verdict (status, note and spots), each sticky note's
+  // latest row (text and spot), the overall note and its spots. A preview answers it; a record that names one records only when it is still the same,
+  // so what is recorded as sent is exactly what the person was shown and copied. Anything changed since (a step failed or cleared, a note added,
+  // edited or gone) is a 409 and nothing is recorded.
+  const basis = createHash("sha256").update(JSON.stringify({ note, regions: regionIds, stops: toSend.map((f) => [f.stop, carried.findLast((v) => v.stopId === f.stop)?.id ?? null]), notes: notes.map((n) => n.rowId) })).digest("hex").slice(0, 32);
+  if (!preview && typeof body.basis === "string" && body.basis !== basis) {
+    return sendJson(res, 409, { error: "The failed steps or notes changed since this text was made.", changed: true });
+  }
   // Every picture the prompt names also gets a copy inside the task folder, where the agent can open it; the prompt names that copy.
   const folder = taskFolderOf(ledger, home, taskId);
-  const copied = (refs: RegionRef[]): RegionRef[] => withDeliveryCopies(home, taskId, folder, refs);
-  const byStop = new Map(toSend.map((f) => [f.stop, copied(regionsForVerdict(ledger, home, carryMoved(model, timeline, verdictRows).rows.findLast((v) => v.stopId === f.stop)?.id ?? -1))] as const));
+  const copied = (refs: RegionRef[]): RegionRef[] => withDeliveryCopies(home, taskId, folder, refs, { plan: preview });
+  const byStop = new Map(toSend.map((f) => [f.stop, copied(regionsForVerdict(ledger, home, carried.findLast((v) => v.stopId === f.stop)?.id ?? -1))] as const));
   const sent = buildSendBack(model, timeline, summary, note, { byStop, overall: copied(regionsById(ledger, home, taskId, regionIds)), notes: notes.map((n) => ({ text: n.text, region: n.regionId === null ? null : copied(regionsById(ledger, home, taskId, [n.regionId]))[0] ?? null })) });
   // With no session of the task tracked (tracking: listTracked in tracking.ts, one switch file per session), the prompt tells the agent so; the send-back is still allowed and recorded.
   const sessions = ledger.sessionIdsForTask(taskId);
   const untracked = sessions.length > 0 && !listTracked(home).some((t) => sessions.includes(t.session));
   const prompt = untracked ? `${sent.prompt}\n\n${NOT_TRACKING_SENTENCE}` : sent.prompt;
+  if (preview) return sendJson(res, 200, { prompt, stops: sent.stops, basis, ...(untracked ? { untracked: true } : {}) });
   const nonce = newSendBackNonce();
   const id = ledger.immediate(() => {
     const sendBackId = ledger.appendSendBack({ taskId, prompt, stopIds: sent.stops, reviewer: defaultReviewer(), note, nonce });
@@ -803,6 +835,24 @@ async function handleNotes(ledger: Ledger, req: http.IncomingMessage, res: http.
   return sendJson(res, 200, { id: noteId });
 }
 
+/** The longest name a session takes, in characters. */
+const MAX_SESSION_NAME = 120;
+
+/** POST /timeline/<task>/review/name {name} -> {name}: the person names the session (spaces folded, at most 120 characters). An empty name takes theirs back; the answer is then null. */
+async function handleName(ledger: Ledger, req: http.IncomingMessage, res: http.ServerResponse, url: URL, taskId: number, allowedHosts: string[], token: Buffer): Promise<void> {
+  const body = await postBody(ledger, req, res, url, taskId, allowedHosts, token);
+  if (body === undefined || refuseExpired(ledger, res, taskId)) return;
+  if (typeof body.name !== "string") return sendJson(res, 400, { error: "name must be text" });
+  // a name with nothing to see in it (blanks, zero-width characters) is no name
+  const typed = body.name.replace(/[\s\p{Cc}]+/gu, " ").trim(), name = /[^\p{C}\p{Z}\p{M}]/u.test(typed) ? typed : "";
+  if ([...name].length > MAX_SESSION_NAME) return sendJson(res, 400, { error: `A name takes at most ${MAX_SESSION_NAME} characters.` });
+  if (name !== (ledger.givenName(taskId) ?? "")) {
+    ledger.nameSession(taskId, name);
+    ledger.recordActivity(taskId, "reviewer", new Date());
+  }
+  return sendJson(res, 200, { name: name === "" ? null : name });
+}
+
 /** The region ids of a note's body (`regions`), or the reason it is not a list of up to `MAX_NOTE_REGIONS` region ids. Absent is none. */
 function regionIdsOf(body: Record<string, unknown>): number[] | string {
   const raw = body.regions;
@@ -917,11 +967,17 @@ async function handleRegion(ledger: Ledger, home: string, deps: TimelineDeps, re
     // A state a connector reads has no picture CoCheck draws (no Quick
     // Look picture, no page either), so there is nothing to cut.
     const blocked = noCorePicture(home, states);
-    if (blocked.file(file) || blocked.sha(sha)) return sendJson(res, 404, { error: "not found" });
-    if (paged && page === null) return bad("This file is drawn in pages: say which page.");
-    if (!paged && page !== null) return bad("This file is drawn as one picture: page must be null.");
+    const claimed = blocked.file(file) || blocked.sha(sha);
+    if (claimed && !CPIC_SHA.test(typeof body.cpic === "string" ? body.cpic : "")) return sendJson(res, 404, { error: "not found" });
+    if (!claimed && body.cpic !== undefined && body.cpic !== null) return bad("cpic names a connector picture; this file is drawn by CoCheck.");
+    if (!claimed && paged && page === null) return bad("This file is drawn in pages: say which page.");
+    if (!claimed && !paged && page !== null) return bad("This file is drawn as one picture: page must be null.");
     let source: Buffer;
-    if (paged) {
+    if (claimed) {
+      const got = await connectorPicture(ledger, home, taskId, body.cpic as string);
+      if (!("picture" in got)) return sendJson(res, got.status, got.body);
+      source = got.picture;
+    } else if (paged) {
       const drawn = await renderStatePage(ledger, home, taskId, sha, page!);
       if (!("png" in drawn)) return sendJson(res, drawn.status, drawn.body);
       source = drawn.png;
@@ -932,7 +988,9 @@ async function handleRegion(ledger: Ledger, home: string, deps: TimelineDeps, re
       if (stored === null) return sendJson(res, 404, { error: "The state's bytes are no longer in the store.", missing: "The state's bytes are no longer in the store." });
       source = stored;
     }
-    const info = pngInfo(source);
+    // Only a connector's picture is cut from a JPEG: its kept copy has no rotation tag, so its dots are where the page drew them.
+    const dots = claimed && pictureType(source) === "image/jpeg" ? decodeJpeg(source) : undefined;
+    const info = dots ?? pngInfo(source);
     if ("refused" in info) return sendJson(res, 422, { error: `CoCheck cannot cut this picture: ${info.refused}.` });
     const [fx, fy, fw, fh] = fractions!;
     const x0 = Math.min(info.width - 1, Math.round(fx * info.width));
@@ -940,12 +998,13 @@ async function handleRegion(ledger: Ledger, home: string, deps: TimelineDeps, re
     const x1 = Math.min(info.width, Math.round((fx + fw) * info.width));
     const y1 = Math.min(info.height, Math.round((fy + fh) * info.height));
     if (x1 - x0 < 8 || y1 - y0 < 8) return bad("The region is too small: it must cover at least 8 by 8 pixels of the picture.");
-    const cut = lasso !== null
-      ? cropPngPath(source, x0, y0, x1 - x0, y1 - y0, lasso.points.map(([px, py]) => [px * info.width, py * info.height] as [number, number]))
-      : cropPng(source, x0, y0, x1 - x0, y1 - y0);
+    const points = lasso?.points.map(([px, py]) => [px * info.width, py * info.height] as [number, number]);
+    const cut = "raw" in info
+      ? points !== undefined ? cropRgbPath(info, x0, y0, x1 - x0, y1 - y0, points) : cropRgb(info, x0, y0, x1 - x0, y1 - y0)
+      : points !== undefined ? cropPngPath(source, x0, y0, x1 - x0, y1 - y0, points) : cropPng(source, x0, y0, x1 - x0, y1 - y0);
     if ("refused" in cut) return sendJson(res, 422, { error: `CoCheck cannot cut this picture: ${cut.refused}.` });
     crop = cut.png;
-    where = `${paged ? `page ${page} of ` : ""}the ${side} version of ${name}`;
+    where = `${paged && !claimed ? `page ${page} of ` : ""}the ${side} version of ${name}`;
     stored = lasso !== null ? { type: "lasso", rect: fractions, points: lasso.points } : fractions;
   } else {
     if (change.generic.tier !== "text" || change.generic.secret === true) return bad("Line regions are for text files.");
@@ -989,6 +1048,15 @@ async function handleRegionImage(ledger: Ledger, home: string, res: http.ServerR
   return send(res, 200, png, "image/png", { "cache-control": "private, no-store" });
 }
 
+/** The stops' states with, on each failed one, the spots its saved note points at, so opening that note again shows them and saving it keeps them. */
+function withSpots(ledger: Ledger, home: string, stops: Record<string, StopState>, rows: readonly StopVerdictRow[]): Record<string, StopState & { regions?: Array<{ id: number; where: string; picture: boolean }> }> {
+  return Object.fromEntries(Object.entries(stops).map(([id, s]) => {
+    const row = s.status === "failed" ? rows.findLast((v) => v.stopId === id) : undefined;
+    const regions = row === undefined ? [] : regionsForVerdict(ledger, home, row.id).map((r) => ({ id: r.id, where: r.where, picture: r.picture !== null }));
+    return [id, regions.length === 0 ? s : { ...s, regions }];
+  }));
+}
+
 /**
  * POST /timeline/<task>/review/verdict: the person sets one stop's status. Same rules as every other state-changing POST:
  * the page token, an Origin that is this server's own, a JSON body. The fingerprint and subject are never taken from the body: the server
@@ -1024,15 +1092,16 @@ async function handleVerdict(ledger: Ledger, home: string, deps: TimelineDeps, r
   }
   // Every region is judged before anything is recorded: one that does not belong refuses the whole save and links nothing.
   const stopChange = changesByStop(timeline).get(body.stop);
-  // A region whose only link is to an EARLIER verdict of this same stop that is no longer the stop's latest verdict (the person pressed U
-  // and is saving the draft again) cannot be linked a second time (region_links is append-only, one link per region), so it is saved as a copy:
-  // a new region row with the same where, locator and picture file. A region of the stop's live fail, of another stop, or held by a note is refused as before.
-  const verdictsOfStop = ledger.stopVerdictsForTask(taskId).filter((v) => v.stopId === body.stop);
-  const latestOfStop = verdictsOfStop.length === 0 ? undefined : Math.max(...verdictsOfStop.map((v) => v.id));
+  // A region already linked to a verdict of this same stop (the person pressed U and is saving the draft again, or is editing the saved note)
+  // cannot be linked a second time (region_links is append-only, one link per region), so it is saved as a copy:
+  // a new region row with the same where, locator and picture file. A region of another stop, or held by a note, is refused.
   const taskRegions = new Map(ledger.regionsForTask(taskId).map((r) => [r.id, r]));
+  // A moved or renamed item's stop carries the verdicts stored on the gone record's stop (carryMoved), and their spots with them: such a spot is this stop's too.
+  const movedFrom = new Map(model.stops.flatMap((st) => (st.moved === undefined ? [] : [[st.moved.fromStop, st.id] as const])));
+  const stopNow = (id: string): string => movedFrom.get(id) ?? id;
   const copies = new Set(regionIds.filter((rid) => {
     const r = taskRegions.get(rid);
-    return r !== undefined && r.verdictId !== undefined && r.stopId === body.stop && r.verdictId !== latestOfStop;
+    return r !== undefined && r.verdictId !== undefined && r.stopId !== undefined && stopNow(r.stopId) === body.stop;
   }));
   if (regionIds.length > 0) {
     let problem: string | undefined;
@@ -1045,7 +1114,7 @@ async function handleVerdict(ledger: Ledger, home: string, deps: TimelineDeps, r
         else if (taskRegions.size + copies.size > MAX_TASK_REGIONS) problem = `A task keeps at most ${MAX_TASK_REGIONS} regions.`;
         else {
           const held = new Set(ledger.liveNotes(taskId).flatMap((n) => (n.regionId === null ? [] : [n.regionId])));
-          const bad = [...copies].find((rid) => held.has(rid) || taskRegions.get(rid)!.changeKey !== stopChange.id);
+          const bad = [...copies].find((rid) => held.has(rid) || (taskRegions.get(rid)!.changeKey !== stopChange.id && stopNow(`chg-${taskRegions.get(rid)!.changeKey}`) !== body.stop));
           if (bad !== undefined) problem = held.has(bad) ? `Region ${bad} is already part of a note.` : `Region ${bad} was drawn on a different step.`;
         }
       }
@@ -1069,7 +1138,7 @@ async function handleVerdict(ledger: Ledger, home: string, deps: TimelineDeps, r
   });
   ledger.recordActivity(taskId, "reviewer", new Date());
   const summary = summarize(model, timeline, ledger.stopVerdictsForTask(taskId), verdictEvents(ledger.sendBacksForTask(taskId), ledger.submissionsForTask(taskId)));
-  return sendJson(res, 200, { stop: body.stop, state: summary.stops[body.stop], anyFailed: summary.anyFailed, anyNotReviewed: summary.anyNotReviewed, counts: summary.counts, submit: summary.submit });
+  return sendJson(res, 200, { stop: body.stop, state: withSpots(ledger, home, summary.stops, carryMoved(model, timeline, ledger.stopVerdictsForTask(taskId)).rows)[body.stop], anyFailed: summary.anyFailed, anyNotReviewed: summary.anyNotReviewed, counts: summary.counts, submit: summary.submit });
 }
 
 /**
@@ -1232,8 +1301,8 @@ async function handleTimeline(ledger: Ledger, home: string, deps: TimelineDeps, 
       return void res.end();
     }
     // The model route answers 304 without building the rail model only when everything its answer is made of is unchanged: the loaded etag
-    // (the cached body is keyed on it and a pending body is never cached), the installed connectors, the live flag and the quiet minutes.
-    const modelKeyOf = (ls: { live: boolean; quietMin: number | null }): string => JSON.stringify([loaded.etag, installedConnectorsKey(home), ls.live, ls.quietMin]);
+    // (the cached body is keyed on it and a pending body is never cached), the installed connectors, the live flag, the quiet minutes and the name the person gave.
+    const modelKeyOf = (ls: { live: boolean; quietMin: number | null }): string => JSON.stringify([loaded.etag, installedConnectorsKey(home), ls.live, ls.quietMin, ledger.givenName(taskId) ?? null]);
     if (target.review === "model") {
       const seen = deps.cache.get(taskId);
       if (seen !== undefined && seen.etag === loaded.etag && seen.model !== undefined && req.headers["if-none-match"] === seen.model.etag && seen.model.key === modelKeyOf(liveState(loaded.ops, Date.now()))) {
@@ -1256,7 +1325,8 @@ async function handleTimeline(ledger: Ledger, home: string, deps: TimelineDeps, 
       // new_work: anything after the latest sign-off (a file state, a new step, a changed verdict or version), so an old sign-off never reads as covering it.
       const submitState = submitted === undefined ? "none" : ledger.newWorkSince(taskId, submitted) || passes.afterSignoff.changed.length > 0 || passes.afterSignoff.newSteps.length > 0 ? "new_work" : "submitted";
       const follow = ledger.followOf(taskId);
-      const state = { ...summarize(railModel, body, verdictRows, verdictEvents(ledger.sendBacksForTask(taskId), all)), notes: notesOf(ledger, home, taskId, railModel), passes, follow: follow === undefined ? null : { task: follow.fromTask, sentAt: follow.sentAt }, followedBy: ledger.followersOf(taskId).map((f) => ({ task: f.taskId })), submitState, submitted: submitted === undefined || signoff === undefined ? null : entry(submitted, all.length), earlier: all.slice(0, -1).map((sub, i) => entry(sub, i + 1)).reverse() };
+      const summary = summarize(railModel, body, verdictRows, verdictEvents(ledger.sendBacksForTask(taskId), all));
+      const state = { ...summary, stops: withSpots(ledger, home, summary.stops, carryMoved(railModel, body, verdictRows).rows), notes: notesOf(ledger, home, taskId, railModel), passes, follow: follow === undefined ? null : { task: follow.fromTask, sentAt: follow.sentAt }, followedBy: ledger.followersOf(taskId).map((f) => ({ task: f.taskId })), submitState, submitted: submitted === undefined || signoff === undefined ? null : entry(submitted, all.length), earlier: all.slice(0, -1).map((sub, i) => entry(sub, i + 1)).reverse() };
       return send(res, 200, JSON.stringify(state), "application/json; charset=utf-8", { "cache-control": "private, no-store" });
     }
     if (target.review !== undefined) {
@@ -1265,7 +1335,7 @@ async function handleTimeline(ledger: Ledger, home: string, deps: TimelineDeps, 
       // No await from here to the end of the build: the key is read in the same step as the inputs the body is made from.
       const ls = liveState(loaded.ops, Date.now());
       const modelKey = target.review === "model" ? modelKeyOf(ls) : "";
-      const body = JSON.stringify({ ...buildRailModel(JSON.parse(hit.body), { connectorFor: connectorMatcherFor(home) }), live: ls.live, ...(ls.quietMin === null ? {} : { quietMin: ls.quietMin }) });
+      const body = JSON.stringify({ ...buildRailModel(JSON.parse(hit.body), { connectorFor: connectorMatcherFor(home) }), live: ls.live, ...(ls.quietMin === null ? {} : { quietMin: ls.quietMin }), ...(ledger.givenName(taskId) === undefined ? {} : { name: ledger.givenName(taskId) }) });
       const etag = `"${createHash("sha256").update(body).digest("hex").slice(0, 32)}"`;
       // Remembered only on a cached (finished, not pending) body, with the key read in the same synchronous step as the body.
       const kept = deps.cache.get(taskId);
@@ -1412,11 +1482,12 @@ async function handle(ledger: Ledger, timeline: TimelineDeps, home: string, toke
   }
   const mcpMatch = /^\/timeline\/(\d+)\/review\/mcp\/([^/]+)$/.exec(url.pathname);
   if (mcpMatch) return handleMcpCard(ledger, home, timeline, req, res, url, Number(mcpMatch[1]), mcpMatch[2]!, allowedHosts, token);
-  const timelineMatch = /^\/timeline\/(\d+)(?:\/(?:call\/([^/]+)\/command|preview\/([^/]+)|view\/([^/]+)|pdfpage\/([^/]+)\/(\d{1,5})|(page)|(outside-paths)|(review(?:\/model|\/status|\/verdict|\/sendback|\/sendback-copy|\/submit|\/reveal|\/region|\/notes(?:\/\d{1,9})?|\/preferences)?)|region\/(\d{1,9})|cpic\/([0-9a-f]{64})))?$/.exec(url.pathname);
+  const timelineMatch = /^\/timeline\/(\d+)(?:\/(?:call\/([^/]+)\/command|preview\/([^/]+)|view\/([^/]+)|pdfpage\/([^/]+)\/(\d{1,5})|(page)|(outside-paths)|(review(?:\/model|\/status|\/verdict|\/sendback|\/sendback-copy|\/submit|\/reveal|\/region|\/notes(?:\/\d{1,9})?|\/name|\/preferences)?)|region\/(\d{1,9})|cpic\/([0-9a-f]{64})))?$/.exec(url.pathname);
   if (timelineMatch) {
     const review = timelineMatch[9] === undefined ? undefined : timelineMatch[9] === "review" ? ("shell" as const) : timelineMatch[9] === "review/status" ? ("status" as const) : timelineMatch[9] === "review/verdict" ? ("verdict" as const) : ("model" as const);
     const noteRoute = timelineMatch[9] === undefined ? null : /^review\/notes(?:\/(\d+))?$/.exec(timelineMatch[9]);
     if (noteRoute !== null) return handleNotes(ledger, req, res, url, Number(timelineMatch[1]), noteRoute[1] === undefined ? undefined : Number(noteRoute[1]), allowedHosts, token);
+    if (timelineMatch[9] === "review/name") return handleName(ledger, req, res, url, Number(timelineMatch[1]), allowedHosts, token);
     if (timelineMatch[9] === "review/preferences") return handlePreferences(ledger, home, req, res, url, Number(timelineMatch[1]), allowedHosts, token);
     if (timelineMatch[9] === "review/submit") return handleSubmit(ledger, home, timeline, req, res, url, Number(timelineMatch[1]), allowedHosts, token);
     if (timelineMatch[9] === "review/sendback-copy") return handleSendBackCopy(ledger, req, res, url, Number(timelineMatch[1]), allowedHosts, token);

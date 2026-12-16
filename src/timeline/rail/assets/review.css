@@ -20,14 +20,14 @@
   --r-xs:3px; --r-sm:4px; --r:6px; --r-lg:10px; --round:999px;
   /* One motion scale: fast for state changes (hover, press, panels), base for small moves, slow for glides; one easing for everything that travels */
   --dur-fast:.14s; --dur:.2s; --dur-slow:.32s; --dur-box:.18s; --ease-out:cubic-bezier(.2,.8,.2,1);
-  --rail:300px; --notes:250px; --toolbar:52px; --barh:56px;
+  --rail:300px; --notes:288px; --toolbar:52px; --barh:56px;
   /* colour, light */
   --canvas:#f4f5f7; --surface:#fff; --sidebar:#eceef1; --well:#e6e8ec; --sheet:#fff;
   --ink:#16181d; --ink-2:#5b616c; --ink-3:#6b717b; --hairline:rgba(22,24,29,.1); --shade:#10121a;
   --before:#2f6bd8; --after:#cc2f76; --pass:#1e7b45; --fail:#c0302a;
   --warn:#955400; --warn-tint:#fff3dc; --warn-mark:#d9a23a;
   --extra:#8b5cc9; --teal:#22806a;
-  --on-fill:#fff; --keyline:#fff;
+  --on-fill:#fff;
   /* the change box's two colours, on the picture: the light before and after in both schemes (pictures are not re-themed) */
   --box-before:#2f6bd8; --box-after:#cc2f76;
   /* ink on an actor's colour chip: the actor colours do not change with the scheme, so neither does the ink on them */
@@ -98,7 +98,11 @@ header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(
 .task{min-width:0;display:flex;flex-direction:column;line-height:1.2}
 /* the task in words (13px semibold), its folder under it (11px) */
 .task{max-width:min(36em,32vw)}
-.task b{font-size:var(--fs-body);line-height:var(--lh-body);font-weight:var(--w-semi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task .tname{display:block;min-width:0;margin:0 -5px;padding:0 4px;border:1px solid transparent;border-radius:var(--r-sm);background:none;color:var(--ink);font-family:inherit;text-align:left;font-size:var(--fs-body);line-height:var(--lh-body);font-weight:var(--w-semi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task button.tname{cursor:text}
+.task button.tname:hover{border-color:var(--hairline);background:var(--well)}
+.task input.tname{box-sizing:border-box;width:28em;max-width:calc(100% + 10px);background:var(--surface);border-color:var(--before);outline:none}
+.task .tname[hidden]{display:none}
 .task span{font-size:var(--fs-cap);line-height:var(--lh-cap);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .progress{margin-left:auto;display:flex;align-items:center;gap:var(--s2);flex:0 4 auto;min-width:0;font-size:var(--fs-body);color:var(--ink-2)}
 .progress #progtext{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -121,6 +125,8 @@ header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(
 .tpanel textarea{width:100%;font:var(--fs-body)/var(--lh-body) var(--font);color:var(--ink);padding:var(--s2) var(--s2);border:1px solid var(--hairline);border-radius:var(--r);resize:vertical;background:var(--surface)}
 #sbout textarea{font:var(--fs-mono)/var(--lh-mono) var(--mono)}
 #sbout .sbmarker{margin:var(--s2) 0 0;font:var(--fs-mono)/var(--lh-mono) var(--mono);color:var(--ink-3);user-select:text;word-break:break-word}
+#sbout .sbmsg{margin:var(--s2) 0 0;font-size:var(--fs-cap);color:var(--ink-2)}
+#sbout .sbmsg:empty{display:none}
 .tpanel .row-end{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s2)}
 .barmsg{position:absolute;right:0;top:40px;margin:0;font-size:var(--fs-cap);color:var(--ink-2);white-space:nowrap;pointer-events:none}
 .barmsg:empty,.barmsg span:empty{display:none}
@@ -168,7 +174,7 @@ svg.graph{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .row.now .mark{box-shadow:0 0 0 2px var(--sidebar),0 0 0 3.5px var(--c)}
 /* The origin is a marker the lanes leave from, never a row */
 .origin{position:absolute;left:0;right:0;top:0;pointer-events:none}
-.mark.origin{width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:var(--r-xs);transform:rotate(45deg);border-color:var(--ink-2);background:var(--ink-2)}
+.mark.origin{top:50%;right:auto;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:var(--r-xs);transform:rotate(45deg);border-color:var(--ink-2);background:var(--ink-2)}
 /* Every row type has a slot of its own. A call header: chevron, name, and when closed "N files" and a dot with a ring */
 .row.hdr .lbl{font-size:var(--fs-cap);font-weight:var(--w-semi);color:var(--ink-2)}
 /* a request is the section header over its steps: its words on one line, caption size, secondary ink */
@@ -236,8 +242,8 @@ svg.graph.enter{animation:lanein var(--dur-fast) ease-out both}
 .head .hsub .hinferred:has(+ .hcalls:not([hidden]))::after{content:" \00B7"}
 .head .hsub .hcalls{flex:1 1 0;min-width:0;margin:0}
 .head .hcalls .qc{padding:0;border:0}
-.head .hcalls .qc .what{display:inline;font-size:var(--fs-body);color:var(--ink-2)}
-.head .hcalls .linkbtn{margin-left:var(--s2);font-weight:var(--w-med);text-decoration:none}
+.head .hcalls .qc .what{display:inline;margin-right:var(--s2);font-size:var(--fs-body);color:var(--ink-2)}
+.head .hcalls .linkbtn{font-weight:var(--w-med);text-decoration:none}
 .head .hcalls .linkbtn:hover{text-decoration:underline}
 .head .hcalls .hmore{margin-top:var(--s2)}
 .head .hcalls .hmore[hidden]{display:none}
@@ -257,8 +263,7 @@ svg.graph.enter{animation:lanein var(--dur-fast) ease-out both}
 .cmp button{padding:2px var(--s3);font-size:var(--fs-body);color:var(--ink-2)}
 .cmp button[aria-pressed=true]{background:var(--before-wash);color:var(--ink);font-weight:var(--w-semi)}
 
-.stage{position:relative;display:grid;grid-template-columns:var(--bw,minmax(0,1fr)) minmax(0,1fr) var(--notes);column-gap:var(--s4);align-items:start}
-.stage .notes{margin-left:var(--s4)}
+.stage{position:relative;display:grid;grid-template-columns:var(--bw,minmax(0,1fr)) minmax(0,1fr);column-gap:var(--s4);align-items:start}
 /* one label row above each pane, 28px: a dot in the side's colour, the side's name, and the place of the picture in view at the right */
 .panelabel{display:flex;align-items:center;gap:var(--s3);height:28px;margin:0 0 var(--s1);white-space:nowrap;overflow:hidden}
 .panelabel .side{flex:none;display:inline-flex;align-items:center;gap:var(--s2);font-size:var(--fs-body);font-weight:var(--w-med);color:var(--ink-2)}
@@ -288,32 +293,47 @@ svg.graph.enter{animation:lanein var(--dur-fast) ease-out both}
 .one{position:absolute;left:0;top:0;display:block}
 .ov{position:absolute;inset:0;pointer-events:none}
 @keyframes fade{from{opacity:0}to{opacity:1}}
-.bx{position:absolute;border-radius:var(--r-sm)}
-/* the change box. One style on both sides, only the colour differs: a 1.5px white keyline on the box edge, the 2px solid side
-   colour outside it, then a 7px halo of the same hue at 22%. No fill over the content. The keyline keeps the line readable on a dark picture, the
-   colour keeps it readable on white (both at least 3:1). The box colours do not follow the dark scheme: they sit
-   on the connector's picture, which is shown as delivered in both schemes. */
+.bx{position:absolute;border-radius:min(7px,24%)}
+/* A change's box is clear: it takes the pointer and the keyboard, and marks.js draws the corners over it. The two box colours do not follow the dark scheme: they sit on the
+   connector's picture, which is shown as delivered in both schemes. */
 .before .bx{--bc:var(--box-before)} .after .bx{--bc:var(--box-after)}
-.before .bx,.after .bx,.bx.cf{background:none;mix-blend-mode:normal;outline:2px solid var(--bc,var(--box-before));outline-offset:1.5px;box-shadow:0 0 0 1.5px var(--keyline),0 0 0 7px color-mix(in srgb,var(--bc,var(--box-before)) 22%,transparent)}
-.before .bx.sel,.after .bx.sel{outline-width:3px}
-.after .bx.frame{background:none;mix-blend-mode:normal;box-shadow:none}
-.bx.asked{background:none!important;outline:2px dashed var(--before)!important;mix-blend-mode:normal!important;box-shadow:none!important}
+.bx{background:none}
+.bx.asked{outline:2px dashed var(--before)}
 .empty{display:flex;align-items:center;padding:var(--s5) var(--s4);font-size:var(--fs-read);font-style:italic;color:var(--ink-2);background:repeating-linear-gradient(135deg,var(--before-tint) 0 6px,var(--surface) 6px 12px)}
 .stage.wide .empty{font-size:var(--fs-body);padding:var(--s4) var(--s3)}
 .stage.wide #lb{display:none}
 .stage.wide #pb .tab{padding:2px var(--s2);font-size:var(--fs-cap)}
 
 /* ---------- notes in the margin ---------- */
-.notes{position:relative;min-width:0;align-self:stretch}
-.note{position:absolute;left:0;width:100%;background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r);padding:var(--s2) var(--s3) var(--s2) var(--s3);font-size:var(--fs-body);line-height:1.35;cursor:pointer}
+/* the comment panel: the step's cards over the picture's right edge, out of sight until a marked place is clicked (.noteson, set by review.js). It never takes width from the picture. */
+.notes{position:absolute;right:var(--s4);top:0;bottom:0;width:min(var(--notes),calc(100% - 2*var(--s4)));z-index:40;pointer-events:none;visibility:hidden;opacity:0;transform:translateX(calc(100% + var(--s5)));transition:transform var(--dur) ease-in,opacity var(--dur) ease-in,visibility 0s var(--dur)}
+.stage.noteson .notes{visibility:visible;opacity:1;transform:none;transition:transform var(--dur-slow) var(--ease-out),opacity var(--dur) var(--ease-out),visibility 0s}
+.stage.noteson .notes>*{pointer-events:auto}
+.stage:not(.nonotes){overflow-x:clip}
+.stage:not(.nonotes) svg.leaders{animation:none;opacity:0;transition:opacity var(--dur-fast) ease-out}
+.stage.noteson.npline svg.leaders{opacity:1;transition:opacity var(--dur) ease-out}
+.stage.npset .notes{transition:none}
+/* while the panel is in, the page behind it darkens toward the right edge it came from */
+.npdim{position:fixed;left:var(--rail);right:0;top:var(--toolbar);bottom:0;z-index:12;pointer-events:none;opacity:0;background:linear-gradient(90deg,transparent 22%,color-mix(in srgb,var(--shade) 5%,transparent) 42%,color-mix(in srgb,var(--shade) 18%,transparent) 68%,color-mix(in srgb,var(--shade) 42%,transparent));transition:opacity var(--dur-slow) ease-out}
+.stage.noteson .npdim{opacity:1}
+@media (max-width:1099px){.npdim{left:0}}
+.stage:not(.nonotes) .pagewrap .bx:not(.cf){pointer-events:auto;cursor:pointer}
+body.regon .stage .pagewrap .bx:not(.cf){pointer-events:none}
+.npclose{position:absolute;right:6px;top:6px;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--r);background:transparent;color:var(--ink-3);cursor:pointer}
+.npclose:hover{color:var(--ink);background:var(--well)}
+.npclose svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.cmtbtn{flex:none;margin-left:auto;height:24px;padding:0 var(--s3);border:0;border-radius:var(--round);background:color-mix(in srgb,var(--after) 14%,transparent);color:var(--ink);font:inherit;font-size:var(--fs-cap);font-weight:var(--w-med);cursor:pointer}
+.cmtbtn:hover{background:color-mix(in srgb,var(--after) 22%,transparent)}
+.cmtbtn[hidden]{display:none}
+.note{position:absolute;left:0;width:100%;background:var(--surface);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);padding:var(--s3) var(--s5) var(--s3) var(--s4);font-size:var(--fs-body);line-height:1.45;cursor:pointer}
 .note .t{font-weight:var(--w-semi);display:block}
 .note .v{display:block;color:var(--ink-2)}
 .note .v s{text-decoration-thickness:2px;text-decoration-color:var(--after)}
 .note .v b{color:var(--ink)}
 .note .by,.note .why{display:none}
-.note.sel{background:var(--after-tint);border:1px solid var(--after);padding:var(--s2) var(--s3) var(--s2) var(--s3);cursor:default}
+.note.sel{cursor:default}
 .note.sel .t{font-size:var(--fs-read)}
-.note.sel .v{font-size:var(--fs-title);margin:1px 0 var(--s1);color:var(--ink)}
+.note.sel .v{font-size:var(--fs-read);margin:2px 0 0;color:var(--ink-2)}
 .note.sel .v s{color:var(--ink-2)}
 .note.sel .v b{color:var(--after)}
 .note.sel .by,.note.sel .why{display:block}
@@ -340,7 +360,7 @@ svg.graph.enter{animation:lanein var(--dur-fast) ease-out both}
 svg.leaders{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;animation:fade var(--dur-slow) ease-out both}
 svg.leaders.now{animation:none}
 .ld{fill:none;stroke:var(--after-mid);stroke-width:1.5}
-.ld.sel{stroke:var(--after);stroke-width:2.25}
+.ld.sel{stroke:var(--box-after);stroke-width:1.5;stroke-linecap:round}
 .th{fill:none;stroke:var(--after-mid);stroke-width:1.5;stroke-dasharray:3 4;visibility:hidden}
 .th.hv{visibility:visible}
 /* hover focus: the card under the pointer, its two boxes and its lines stay; every other leader and box dims */
@@ -348,8 +368,8 @@ svg.leaders.now{animation:none}
 /* only a box that belongs to a card takes the pointer, and it stacks above the others, so an unmatched renderer box over matched lines never swallows the hover */
 .bx{pointer-events:none}
 .bx.hm{pointer-events:auto;z-index:2}
-.th.sel{stroke:var(--after);stroke-width:2;stroke-dasharray:none}
-.dot{fill:var(--after-mid)} .dot.sel{fill:var(--after)}
+.th.sel{stroke:var(--box-after);stroke-width:1.5;stroke-dasharray:none}
+.dot{fill:var(--after-mid)} .dot.sel,.cf-dot{fill:var(--box-after);stroke:var(--surface);stroke-width:1.5} .cf-dot.b{fill:var(--box-before)}
 .foot{margin-top:var(--s4);font-size:var(--fs-body);color:var(--ink-2);max-width:62em}
 
 @media (max-width:1180px){
@@ -357,10 +377,7 @@ svg.leaders.now{animation:none}
   .body:has(>.listcol:not([hidden])){grid-template-columns:minmax(0,1fr);align-content:start}
   .listcol{border-right:0;border-bottom:1px solid var(--hairline)}
   .stage{grid-template-columns:minmax(0,1fr)!important;row-gap:var(--s4)}
-  .stage .notes{margin-left:0}
   svg.leaders{display:none}
-  .notes{display:flex;flex-direction:column;gap:var(--s2)}
-  .note{position:static}
   .stephead{flex-wrap:wrap}
 }
 .tree{background:var(--surface);border-bottom:1px solid var(--hairline);padding:var(--s2) var(--s2) var(--s2);position:relative}
@@ -379,12 +396,12 @@ svg.leaders.now{animation:none}
 .after .tr.new .nm{font-weight:var(--w-semi)}
 .tree .bx{pointer-events:none}
 /* the review page's own parts: grid panes as tables, page panes as images, the caveats */
-.stage{grid-template-columns:minmax(0,1fr) minmax(0,1fr) var(--notes)}
+.stage{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .grid{border-collapse:collapse;font-size:var(--fs-body);width:auto}
 .grid td{border:1px solid var(--before-wash);padding:2px var(--s2);height:22px;white-space:nowrap;max-width:14em;overflow:hidden;text-overflow:ellipsis}
 .grid td.hit{background:color-mix(in srgb,var(--after) 16%,transparent);outline:2px solid var(--after-mid);outline-offset:-2px}
 .before .grid td.hit{background:none;outline:2px dashed var(--before)}
-.pagewrap{position:relative;line-height:0;background:var(--sheet)}
+.pagewrap{position:relative;isolation:isolate;line-height:0;background:var(--sheet)}
 .pagewrap img{width:100%;height:auto;display:block}
 .pagewrap + .pagewrap{border-top:1px solid var(--hairline)}
 .caveats{margin:0 0 var(--s2);font-size:var(--fs-body);color:var(--ink-2);max-width:62em}
@@ -449,6 +466,7 @@ svg.leaders.now{animation:none}
 .rchips{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
 .rchips:empty{display:none}
 .rchip{display:inline-flex;align-items:center;gap:var(--s2);padding:2px var(--s1) 2px var(--s2);border:1px dashed var(--ink-3);border-radius:var(--r);background:var(--surface);font-size:var(--fs-body)}
+.rchip.about{border-style:solid;border-color:var(--hairline)}
 .rchip img{display:block;max-height:40px;max-width:96px}
 .rchip button{border:0;background:none;cursor:pointer;font-size:var(--fs-read);line-height:1;padding:0 var(--s1)}
 .regsel{position:fixed;z-index:50;pointer-events:none;border:2px dashed var(--fail);background:color-mix(in srgb,var(--fail) 12%,transparent)}
@@ -495,6 +513,10 @@ body.regon #stage{cursor:crosshair;user-select:none}
 .vhist .vh.old{opacity:.7}
 .row[data-status=passed] .lbl::after{content:" \2713";color:var(--pass)}
 .row[data-status=failed] .lbl::after{content:" \2717";color:var(--fail)}
+/* a fail note typed and not saved waits on this step */
+.row[data-draft=true] .lbl::after{content:" \270E";color:var(--ink-3)}
+.row[data-draft=true][data-status=passed] .lbl::after{content:" \2713 \270E";color:var(--pass)}
+.row[data-draft=true][data-status=failed] .lbl::after{content:" \2717 \270E";color:var(--fail)}
 /* a header step's body: its files, each with its state */
 .hfiles{max-width:640px;border:1px solid var(--hairline);border-radius:var(--r-lg);background:var(--surface);overflow:hidden}
 .hfiles .hf{display:flex;align-items:center;gap:var(--s3);width:100%;padding:var(--s2) var(--s4);border-top:1px solid var(--hairline);font-size:var(--fs-body);line-height:var(--lh-body)}
@@ -579,6 +601,8 @@ body.regon #stage{cursor:crosshair;user-select:none}
 .grid.textpane tr.fold td{height:auto;padding:2px 0;line-height:20px;font-size:var(--fs-cap);font-style:italic;background:var(--canvas);border-top:1px dashed var(--before-wash);border-bottom:1px dashed var(--before-wash)}
 /* a long line stays one row and the pane scrolls sideways to its end (no ellipsis); the line numbers stay in view while it scrolls */
 .textscroll{overflow-x:auto}
+/* a marked line's chip tag is placed inside its text pane */
+.textscroll{position:relative}
 .grid.textpane{width:max-content;min-width:100%}
 .grid.textpane td.code{white-space:pre;overflow:visible;text-overflow:clip;max-width:none;height:1.6em}
 .grid.textpane th.rowh{position:sticky;left:0;z-index:1;background:var(--surface)}
@@ -681,10 +705,18 @@ h2.sub{font-size:var(--fs-read);margin:var(--s5) 0 var(--s2)}
 .built .looked .grp{font-weight:var(--w-semi);font-size:var(--fs-cap)}
 .built .looked .bf{border-style:dashed;padding:2px var(--s2);font-size:var(--fs-body)}
 .fhead .notkept{padding:0 var(--s2);border:1px dashed color-mix(in srgb,var(--ink-2) 60%,transparent);border-radius:var(--round);font-size:var(--fs-body);font-style:italic}
-.strip{position:relative;display:flex;gap:var(--s2);margin:6px -6px 0;padding:6px;user-select:none;overflow-x:auto;scrollbar-width:thin}
-.vn{position:relative;display:flex;flex-direction:column;gap:var(--s1);text-align:left;flex:none;min-width:112px;max-width:168px;padding:var(--s2) var(--s3);border-radius:var(--r-lg);border:1px solid var(--hairline);background:var(--surface);transition:background-color var(--dur) ease,border-color var(--dur) ease}
+/* one line runs through the cards in time order: the versions are cards on it, Before task and Now are its two ends, in the colours of a before and an after. A chosen card is outlined in its own colour */
+.strip{--link:24px;position:relative;display:flex;gap:var(--link);margin:6px -6px 0;padding:6px;user-select:none;overflow-x:auto;scrollbar-width:thin}
+.vn{--k:var(--ink-2);position:relative;display:flex;flex-direction:column;gap:var(--s1);text-align:left;flex:none;min-width:112px;max-width:168px;padding:var(--s2) var(--s3);border-radius:var(--r-lg);border:1px solid var(--hairline);background:var(--surface);transition:background-color var(--dur) ease,border-color var(--dur) ease}
+.vn + .vn::before{content:'';position:absolute;right:calc(100% + 1px);top:50%;width:var(--link);height:2px;margin-top:-1px;background:color-mix(in srgb,var(--ink-2) 55%,transparent);pointer-events:none}
+.vn.edge{--k:var(--before);border-color:color-mix(in srgb,var(--k) 55%,var(--surface));background:color-mix(in srgb,var(--k) 8%,var(--surface))}
+.vn.edge.end{--k:var(--after)}
+.vn.edge .top b::before{content:'';display:inline-block;width:8px;height:8px;margin-right:var(--s2);box-sizing:border-box;border-radius:50%;border:2px solid var(--k)}
+.vn.edge.end .top b::before{background:var(--k)}
 .vn:hover{background:var(--well)}
-.vn.cur,.vn.cur:hover{background:var(--selection);border-color:var(--before);box-shadow:0 0 0 1px var(--before)}
+.vn.edge:hover{background:color-mix(in srgb,var(--k) 14%,var(--surface))}
+.vn.cur,.vn.cur:hover{background:var(--well);border-color:var(--k);box-shadow:0 0 0 1px var(--k)}
+.vn.edge.cur,.vn.edge.cur:hover{background:color-mix(in srgb,var(--k) 20%,var(--surface))}
 .vn .top{display:flex;align-items:center;gap:var(--s2);font-size:var(--fs-cap);color:var(--ink-2)}
 .vn .top b{font-size:var(--fs-body);font-weight:var(--w-semi);color:var(--ink)}
 .vn .who{display:flex;align-items:center;gap:var(--s2);min-width:0;font-size:var(--fs-body);color:var(--ink-2)}
@@ -712,6 +744,8 @@ body.clean .grid td.hit,body.clean .before .grid td.hit{background:none;outline:
 
 .livebanner{margin:0;padding:var(--s2) var(--s4);background:var(--before-tint);color:var(--before);font:var(--fs-body)/var(--lh-body) var(--font)}
 .livebanner[hidden]{display:none}
+.trouble{margin:0;padding:var(--s2) var(--s4);background:var(--warn-tint);color:var(--warn);font:var(--fs-body)/var(--lh-body) var(--font);display:flex;align-items:center;gap:var(--s3)}
+.trouble[hidden]{display:none}
 /* ---------- the one loading widget; these rules are LOADING_CSS in src/timeline/loading.ts, verbatim (a test pins it); the last rule of this file stills the icon under reduced motion ---------- */
 .iload{display:inline-flex;align-items:center;vertical-align:middle;padding:2px 0}
 .iload-mark{display:block;width:24px;height:24px;overflow:visible}
@@ -848,8 +882,8 @@ header>:is(.progress,.taskbtns):not([hidden]) ~ .setwrap{margin-left:0}
 .setgroup .setopt{flex:1;text-align:center;padding:0 var(--s2)}
 .tl .flipo{transition:transform var(--dur-slow) var(--ease-out)}
 @keyframes cfout{from{opacity:1}to{opacity:0}}
-body.cout .notes,body.cout .leaders,body.cout .bx,body.cout .hl,body.cout .nmarks{animation:cfout var(--dur) ease-in forwards!important}
-body.cin .notes,body.cin .leaders,body.cin .bx,body.cin .hl,body.cin .nmarks{animation:fade var(--dur-slow) ease-out both!important}
+body.cout .notes,body.cout .leaders,body.cout :is(.mksvg,.mknums),body.cout .bx,body.cout .hl,body.cout .nmarks{animation:cfout var(--dur) ease-in forwards!important}
+body.cin .notes,body.cin .leaders,body.cin :is(.mksvg,.mknums),body.cin .bx,body.cin .hl,body.cin .nmarks{animation:fade var(--dur-slow) ease-out both!important}
 /* the highlight on a grid cell carries the diff too: it fades with the notes and the boxes, on the same clock. A text pane's line tint is the plain diff and stays. */
 @keyframes hitout{to{background-color:transparent;outline-color:transparent}}
 @keyframes hitin{from{background-color:transparent;outline-color:transparent}}
@@ -861,18 +895,21 @@ body.cin .grid:not(.textpane) td.hit{animation:hitin var(--dur-slow) ease-out bo
 .pbar.solo{display:none}
 .pbar:has(.pcomp:not([hidden])) .setmenu{display:none}
 /* change-first view: one solid outline per change per side, no fill; page blue on Before, page pink on After. Stacking: grid headers 3, boxes 6, focused boxes 9, callout 10. */
-/* the change-first box takes the one box style above; here only what makes it a control */
-.bx.cf{border-radius:var(--r-sm);pointer-events:auto;cursor:pointer;z-index:6;transition:opacity var(--dur-fast) ease-out}
-.bx.cf.hv{z-index:9;outline-width:3px}
-.bx.cf:focus-visible{outline-style:solid}
-/* hover or focus: the focused change's boxes (both sides) stay at full strength, every other change box drops to 40%; nothing covers the picture */
-.stage.cfon .bx.cf:not(.hv){opacity:.4}
-/* arriving at a step the boxes draw in once; stepping to a change pulses its boxes. The reduced-motion rule at the end turns both off (review.js skips them too) */
-.bx.cf.cf-in{animation:cfdraw var(--dur-box) ease-out backwards}
-.bx.cf.cf-pulse{animation:cfpulse var(--dur-slow) ease-out}
-@keyframes cfdraw{from{opacity:0;scale:1.03}to{opacity:1;scale:1}}
-@keyframes cfpulse{40%{scale:1.04}}
-.hl{position:absolute;background:var(--mark);pointer-events:none;z-index:5}
+.bx.cf{pointer-events:auto;cursor:pointer}
+.bx.cf.named{pointer-events:none}
+/* a connector's caption shows with the change in focus */
+.bx:not(.on)>.bxcap{display:none}
+/* a change a few pixels wide is still easy to press */
+.bx.cf.tiny::after{content:'';position:absolute;inset:-6px}
+/* the connector's caption (v1 box `caption`), a small tag above the box's left edge */
+.bxcap{position:absolute;left:-3px;bottom:calc(100% + 6px);white-space:nowrap;background:var(--bc,var(--box-before));color:var(--on-fill,#fff);font-size:11px;line-height:14px;padding:1px 6px;border-radius:3px;font-weight:500;pointer-events:none}
+/* a ring only for the keyboard: dark, with a light edge, so it reads on any picture */
+.pagewrap .bx:focus{outline:none}
+.pagewrap .bx:focus-visible{outline:2px solid var(--ink-fixed);outline-offset:4px;box-shadow:0 0 0 4px rgba(255,255,255,.9),0 0 0 8px rgba(255,255,255,.9)}
+.hl{position:absolute;border-radius:3px;background:var(--mark);pointer-events:none;z-index:5}
+/* the changed words inside a change: tinted in their side's colour while that change is in focus */
+.hl.cf-hl{display:none;mix-blend-mode:multiply;background:color-mix(in srgb,var(--box-after) 22%,transparent)} .before .hl.cf-hl{background:color-mix(in srgb,var(--box-before) 22%,transparent)}
+.hl.cf-hl.on{display:block;animation:fade var(--dur-slow) ease-out .2s both}
 /* the callout: a small card on the hovered box, the changed words marked inside the sentence */
 .cm{position:absolute;z-index:10;display:none;width:max-content;max-width:min(280px,96%);box-sizing:border-box;line-height:var(--lh-body);font-size:var(--fs-body);background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r-lg);padding:var(--s2) var(--s3);box-shadow:var(--shadow-pop);pointer-events:none;white-space:normal;overflow-wrap:anywhere;color:var(--ink)}
 .cm.hv{display:block}
@@ -884,9 +921,9 @@ body.cin .grid:not(.textpane) td.hit{animation:hitin var(--dur-slow) ease-out bo
 .cm .nw{white-space:nowrap}
 .cm .cl{margin-top:var(--s1);color:var(--ink-2)}
 svg.cf-line{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:9}
-svg.cf-line .cf-ln{fill:none;stroke-width:3;stroke-linejoin:round}
-body.regon .bx.cf,body.regon .cm{pointer-events:none}
-body.clean .cm,body.clean .hl,body.clean svg.cf-line{display:none}
+svg.cf-line .cf-ln{fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+body.regon .bx.cf,body.regon .cm,body.regon .num,body.regon .mkchip *{pointer-events:none}
+body.clean :is(.cm,.hl,svg.cf-line,.mksvg,.mknums,.mkfrost,.mkline,.mkchip){display:none}
 /* the Details control in the bar (a quiet icon, a label and a neutral count) and its panel, upward from the bar like the settings menu */
 .pbar .pbdet{gap:var(--s1);padding:0 var(--s2)}
 .pbdet svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
@@ -951,36 +988,36 @@ body.clean .stepbar{display:none}
 .cvframe{display:block;width:100%;min-height:240px;border:1px solid var(--before);border-radius:6px;background:var(--surface);margin:var(--s1) 0 var(--s2)}
 .viewline{margin:var(--s2) 0;font-size:var(--fs-body);color:var(--ink-2)} .viewline p,.vlsrc,.vltally{margin:0 0 var(--s1)} .mcpcut,.cvcaveat{font-size:var(--fs-body);opacity:.8} .mcpline{margin:0 0 2px} .cvcard.child{margin:var(--s2) 0 0 var(--s4)}
 /* ---------- the stage: one pane for a subject that did not exist, zoom, the close-up row, the picture strip ---------- */
-/* a created or removed subject: the existing side across the stage (the notes column, when there is one, keeps its place) */
-.stage.solo-before:not(.nonotes),.stage.solo-after:not(.nonotes){grid-template-columns:minmax(0,1fr) var(--notes)}
+/* a created or removed subject: the existing side across the stage */
+.stage.solo-before,.stage.solo-after{grid-template-columns:minmax(0,1fr)}
 .panelabel .plname{flex:0 1 auto;min-width:0;font-size:var(--fs-body);color:var(--ink);overflow:hidden;text-overflow:ellipsis}
 .panelabel .plname[hidden]{display:none}
 /* zoom: the pictures are drawn at --z times fit-width and the column scrolls both ways */
-.zoomctl{flex:none;display:inline-flex;gap:2px;padding:2px;border-radius:var(--r);background:var(--well)}
+.zoomctl{flex:none;display:inline-flex;align-items:center;gap:2px;height:28px}
 .zoomctl[hidden]{display:none}
-.zoomctl button{height:24px;padding:0 var(--s3);border-radius:calc(var(--r) - 2px);font-weight:var(--w-med);font-size:var(--fs-body);color:var(--ink-2);text-align:center;transition:background-color var(--dur-fast) ease,color var(--dur-fast) ease}
-.zoomctl button:focus-visible{outline-offset:0}
-.zoomctl button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px color-mix(in srgb,var(--shade) 14%,transparent),0 0 0 .5px var(--hairline)}
-.zoomctl button[aria-pressed=false]:hover{color:var(--ink)}
+.zoomctl button{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--r);background:transparent;color:var(--ink-3);cursor:pointer}
+.zoomctl button:hover{color:var(--ink);background:var(--well)}
+.zoomctl svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.zoomctl .zoomval{width:auto;min-width:44px;padding:0 var(--s2);font:inherit;font-size:var(--fs-cap);font-weight:var(--w-med);font-variant-numeric:tabular-nums}
+.zoomctl .zoomval[aria-pressed=true]{color:var(--ink-2)}
+/* the slider: a hairline with a notch at fit-width, filled from the notch to the knob */
+#zoomr{-webkit-appearance:none;appearance:none;width:112px;height:24px;margin:0;background:transparent;cursor:pointer;--p:50%}
+#zoomr::-webkit-slider-runnable-track{height:24px;background:
+  linear-gradient(var(--ink-3) 0 0) 50% 50%/1px 8px no-repeat,
+  linear-gradient(90deg,transparent min(50%,var(--p)),var(--ink-2) 0 max(50%,var(--p)),transparent 0) 50% 50%/100% 2px no-repeat,
+  linear-gradient(color-mix(in srgb,var(--ink) 18%,transparent) 0 0) 50% 50%/100% 2px no-repeat}
+#zoomr::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:5px;border-radius:50%;background:var(--surface);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 28%,transparent),0 1px 3px color-mix(in srgb,var(--shade) 24%,transparent);transition:transform var(--dur-fast) var(--ease-out)}
+#zoomr:hover::-webkit-slider-thumb{transform:scale(1.12)}
+#zoomr::-moz-range-track{height:2px;background:color-mix(in srgb,var(--ink) 18%,transparent)}
+#zoomr::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:var(--surface);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 28%,transparent),0 1px 3px color-mix(in srgb,var(--shade) 24%,transparent)}
+#zoomr:focus-visible{outline:2px solid var(--after);outline-offset:1px;border-radius:var(--r)}
 #vb.zoomed .pscroll,#va.zoomed .pscroll{overflow-x:auto}
-#vb.zoomed .pslot,#va.zoomed .pslot{width:calc(100% * var(--z,1))}
-#vb.zoomed>.vw[data-pane],#va.zoomed>.vw[data-pane]{overflow:auto;max-height:var(--colh,min(80vh,920px))}
-#vb.zoomed>.vw[data-pane]>.pagewrap,#va.zoomed>.vw[data-pane]>.pagewrap{width:calc(100% * var(--z,1))}
-/* the close-up row: the connector's picture, scaled and clipped, on a white sheet; the change box on it */
-.closeup{margin:0 0 var(--s4)}
-.closeup[hidden]{display:none}
-.closeup.fx{min-height:calc(var(--cuh) + 2px)}
-.cucell{position:relative;width:100%;overflow:hidden;background:var(--sheet);border:1px solid var(--hairline);border-radius:var(--r-lg);box-shadow:var(--shadow-1)}
-.cucell.blank{visibility:hidden}
-/* no close-up for this change: a quiet well the row's height, one line of tertiary words in it */
-.cucell.none{display:flex;align-items:center;justify-content:center;background:transparent;border:1px dashed var(--hairline);box-shadow:none}
-.cunone{font-size:var(--fs-cap);line-height:var(--lh-cap);color:var(--ink-3)}
-.cupic{position:absolute;line-height:0}
-.cupic img{display:block;width:100%;height:100%}
-.cubx{position:absolute;border-radius:var(--r-sm);pointer-events:none;outline:2px solid var(--cbx);outline-offset:1.5px;box-shadow:0 0 0 1.5px var(--keyline),0 0 0 7px color-mix(in srgb,var(--cbx) 22%,transparent)}
-.closeup.before .cubx{--cbx:var(--box-before)} .closeup.after .cubx{--cbx:var(--box-after)}
+#vb.zoomed .pslot,#va.zoomed .pslot{width:calc(100% * var(--z,1));margin-inline:auto}
+/* a picture on its own scrolls inside its column at every zoom, so the column does not change height when the zoom leaves fit-width */
+:is(#vb,#va)>.vw[data-pane]:has(>.pagewrap){overflow:auto;max-height:var(--colh,min(80vh,920px))}
+#vb.zoomed>.vw[data-pane]>.pagewrap,#va.zoomed>.vw[data-pane]>.pagewrap{width:calc(100% * var(--z,1));margin-inline:auto}
 /* the picture strip: 64x36 thumbnails or numbered chips, the current picture ringed in before-blue, a 6px after-pink dot on every changed one */
-.pstrip{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3);position:sticky;bottom:calc(var(--barh) + 8px);z-index:5;padding:var(--s2) 0;background:var(--canvas)}
+.pstrip{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3);position:sticky;bottom:calc(var(--barh) + 8px);z-index:5;padding:var(--s2) 0;background:var(--canvas);max-height:104px;overflow-y:auto;overscroll-behavior:contain} /* two rows: a long document's strip scrolls, so the page keeps its room */
 .pstrip[hidden]{display:none}
 .pst{position:relative;flex:none;width:64px;height:36px;padding:0;border:1px solid var(--hairline);border-radius:var(--r);background:var(--sheet);overflow:hidden;cursor:pointer;font:inherit}
 .pst img{display:block;width:100%;height:100%;object-fit:contain}
@@ -989,4 +1026,134 @@ body.clean .stepbar{display:none}
 .pst:not(:has(img)){background:var(--surface)}
 .pst.on{border-color:var(--before);box-shadow:0 0 0 1px var(--before)}
 .pst.dot::after{content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--after);box-shadow:0 0 0 1.5px var(--surface)}
+/* chips (cocheck.changes/2): open changes in the step's header row, a tag on each box, one grey folded line */
+.chiprow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:var(--s2) 0}
+.chiprow[hidden]{display:none}
+.chip2{display:inline-flex;align-items:baseline;gap:.45em;max-width:100%;padding:3px 9px;border:1px solid var(--hairline);border-radius:999px;background:var(--surface);color:var(--ink);font-size:var(--fs-small,13px);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip2:focus-visible{outline:2px solid var(--after);outline-offset:1px}
+.chip2 .ck-ic{opacity:.8}
+.chip2 .ck-k{color:var(--ink-3);font-size:.9em}
+.chip2 .ck-l{color:var(--ink-3)}
+.chip2 .ck-v{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.chip2 del{color:var(--before);text-decoration:line-through;text-decoration-thickness:1px}
+.chip2 ins{color:var(--after);text-decoration:none}
+.chip2 .ck-to,.chip2 .ck-none{color:var(--ink-3)}
+.chip2 .ck-x,.chip2 .ck-f{color:var(--ink-3);font-variant-numeric:tabular-nums}
+.chip2 .ws{color:var(--warn,#c80);font-weight:var(--w-semi,600)}
+.chip2.k-outward{border-color:var(--fail)}
+/* a side the item's app reports as an error: the value token outlined red, a red error glyph on the chip (no word) */
+.chip2 .err{box-shadow:inset 0 0 0 1.5px var(--fail,#c62828);border-radius:3px;padding:0 2px}
+.chip2 .ck-err{color:var(--fail,#c62828);font-weight:var(--w-semi,600)}
+.chip2.err{border-color:var(--fail,#c62828)}
+.chip2 .ck-c{color:var(--ink-3)}
+.chipfold{color:var(--ink-3);font-size:var(--fs-small,13px)} .chipcav{padding:1px var(--s2);border-radius:999px;background:var(--surface);border:1px solid var(--hairline)}
+.cf-cm.cf-chip{padding:0;background:none;border:0;box-shadow:none}
+.bx.bxref{display:none;outline:2px dotted var(--ink-3);outline-offset:1px;pointer-events:none;z-index:8}
+.bx.bxref.on{display:block}
+.empty.hatch{min-height:120px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--ink-3) 18%,transparent) 0 3px,transparent 3px 9px);border-radius:var(--r)}
+.cf-cm.cf-chip .chip2{box-shadow:var(--shadow-pop)}
+
+/* after first: the before column is hidden until a box or a header chip opens it; the after takes the stage */
+.stage.afterfirst:not(.split){grid-template-columns:minmax(0,1fr)!important}
+.stage.afterfirst:not(.split) .nmark[data-side=before]{display:none}
+.stage.afterfirst:not(.split) .cf-line{display:none}
+/* the after at rest is a column as tall as the window (a tall picture scrolls inside it, not the page), whatever its zoom */
+.stage.afterfirst :is(#va,#vb)>.vw[data-pane]{overflow-x:hidden;overflow-y:auto;max-height:var(--colh,min(80vh,920px));overscroll-behavior:contain}
+.stage.afterfirst :is(#va,#vb).zoomed>.vw[data-pane]{overflow-x:auto}
+/* between one column and two the after is carried by marks.js's clock, one transform a frame; the stage clips what passes its edge on the way */
+.stage.moving{overflow:clip}
+.stage.moving :is(#pa,#pb,#colb){will-change:transform,opacity}
+.splitclose{display:none;flex:none;margin-left:auto;width:24px;height:24px;padding:0;align-items:center;justify-content:center;border:0;border-radius:var(--r);background:transparent;color:var(--ink-3);cursor:pointer}
+.splitclose:hover{color:var(--ink);background:var(--surface)}
+.splitclose svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.stage.afterfirst.split .splitclose{display:inline-flex}
+/* one side filling the view: the button by each side's name, or a double click on the page */
+.lbx{flex:none;width:22px;height:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--r);background:transparent;color:var(--ink-3);cursor:pointer}.lbx[hidden]{display:none}
+.lbx:hover,.lbx[aria-pressed=true]{color:var(--ink);background:var(--well)}
+.lbx svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.stage.onlybefore{grid-template-columns:minmax(0,1fr)!important}.stage.onlybefore>div:nth-child(2),.stage.onlybefore .nmark[data-side=after]{display:none}
+/* more page than fits: it can be dragged around */
+.pagewrap{-webkit-user-select:none;user-select:none}.pagewrap img{-webkit-user-drag:none}
+.canpan .pagewrap{cursor:grab}body.regon .canpan .pagewrap{cursor:crosshair}
+.stage.panning,.stage.panning *{cursor:grabbing!important}
+/* "Before": the two sides with nothing in focus, from where the before's own label will be */
+.lbbtn{flex:none;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 var(--s2);border:0;border-radius:var(--r);background:transparent;color:var(--ink-3);font:inherit;font-size:var(--fs-body);font-weight:var(--w-med);cursor:pointer}
+.lbbtn::before{content:'';width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--before)}
+.lbbtn:hover{color:var(--ink);background:var(--well)} .lbbtn[hidden]{display:none}
+.lbcount{min-width:16px;height:16px;padding:0 var(--s1);border-radius:var(--round);background:var(--before);color:var(--on-fill,#fff);font-size:var(--fs-cap);line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
+.lbcount[hidden]{display:none}
+.chip2[role=button],.chipcav[role=button]{cursor:pointer}
+.chip2 .ck-bm{color:var(--before);font-size:.8em}
+.chip2.open{display:inline-flex;flex-wrap:wrap;white-space:normal;max-width:min(36em,100%);max-height:50vh;overflow:auto;border-radius:var(--r-lg);text-overflow:clip}
+.chip2.open .ck-v{display:none}
+/* no chip child passes the chip's edge: the name and the label cut with an ellipsis; open, they wrap */
+.chip2 .ck-n,.chip2 .ck-l{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.chip2.open .ck-n,.chip2.open .ck-l{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
+.cm.cf-cm.cf-chip{max-width:min(36em,96%)}
+/* a chip that expands carries a chevron that turns when it opens */
+.chip2[role=button]::before{content:'';flex:none;align-self:center;width:.4em;height:.4em;margin-right:.15em;border:solid var(--ink-3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform var(--dur-fast) var(--ease-out)}
+.chip2[role=button][aria-expanded=true]::before{transform:rotate(45deg)}
+/* the header on its own line, then a body that opens by rows (0fr to 1fr) and fades, over the fast duration */
+.chip2 .ck-full{flex:1 0 100%;display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows var(--dur-fast) var(--ease-out),opacity var(--dur-fast) var(--ease-out)}
+.chip2 .ck-full.on{grid-template-rows:1fr;opacity:1}
+.chip2 .ck-body{min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:var(--s2);padding-top:var(--s1);white-space:pre-wrap;overflow-wrap:anywhere}
+.chip2 .ck-side{--sc:var(--before);border-left:3px solid var(--sc);padding-left:var(--s2)}
+.chip2 .ck-side.ck-a{--sc:var(--after)}
+.chip2 .ck-cap{display:block;font-size:.85em;color:var(--ink-3);white-space:normal}
+.chip2 .ck-val{display:block;color:var(--ink)}
+.chip2 .ck-val .mk{border-radius:2px;padding:0 1px;background:color-mix(in srgb,var(--sc) 28%,transparent)}
+.chipcav.open{display:inline-block;max-width:min(36em,100%);max-height:50vh;overflow:auto;white-space:normal;border-radius:var(--r-lg)}
+.chipcav .ck-full{display:block;margin-top:var(--s1);white-space:pre-wrap;overflow-wrap:anywhere}
+/* ---------- the marks on a picture (marks.js): numbered corners, the frost, the line, the chip ----------
+   The svg over a picture has no z-index on purpose: its fill multiplies into the picture under it. */
+:root{--ink-fixed:#16181d;--veil:rgba(206,211,221,.56);--veil-dk:rgba(70,75,88,.58)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--veil:rgba(150,155,166,.5);--veil-dk:rgba(58,62,72,.58)}}
+:root[data-theme=dark]{--veil:rgba(150,155,166,.5);--veil-dk:rgba(58,62,72,.58)}
+.mksvg,.mknums{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;transition:opacity var(--dur) ease-out}
+.mknums{z-index:400}
+.mksvg.wait,.mknums.wait{opacity:0}
+.mksvg .before,.mknums .before rect{fill:var(--box-before)} .mksvg .after,.mknums .after rect{fill:var(--box-after)}
+.m,.num{transition:opacity .22s ease-out}.m{opacity:.92}
+.mkhov .m:not(.hv){opacity:.4}.m.hv{opacity:1}
+.frosted .m:not(.sel){opacity:.1}.frosted .m:not(.sel).hv{opacity:.9}.frosted .num:not(.sel,.hv){opacity:0}.frosted .m.sel{opacity:1}
+.area,.glow{mix-blend-mode:multiply}.area{fill-opacity:.13;transition:fill-opacity .18s}.m.hv .area{fill-opacity:.4}.m.big.hv .area{fill-opacity:.16}.frosted .m.sel .area{fill-opacity:0}
+.glow{fill-opacity:0;transition:opacity .2s}.frosted .glow{opacity:0}
+/* a place with no number (a picture CoCheck compared): the pointer is on the box itself */
+@keyframes mkflash{0%,100%{fill-opacity:0}35%{fill-opacity:.4}}
+@keyframes mka0{35%{transform:translate(-3px,-3px)}}@keyframes mka1{35%{transform:translate(3px,-3px)}}@keyframes mka2{35%{transform:translate(-3px,3px)}}@keyframes mka3{35%{transform:translate(3px,3px)}}
+.intro .glow{animation:mkflash .62s ease-in-out var(--d)}
+.intro .a0{animation:mka0 .62s ease-in-out var(--d)}.intro .a1{animation:mka1 .62s ease-in-out var(--d)}.intro .a2{animation:mka2 .62s ease-in-out var(--d)}.intro .a3{animation:mka3 .62s ease-in-out var(--d)}
+.num{pointer-events:auto;cursor:pointer}.num rect{stroke:#fff;stroke-opacity:.9;stroke-width:1.25}.num text{fill:#fff;font-size:var(--fs-cap);font-weight:700;text-anchor:middle;font-variant-numeric:tabular-nums}
+.frosted .num:not(.sel,.hv){pointer-events:none}
+.mkbar{opacity:0}
+.mkfrost{position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:0}
+.mkfrost canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.mkfrost::after{content:'';position:absolute;inset:0;background:var(--veil)} .mkfrost.dk::after{background:var(--veil-dk)}
+.mkline{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:9}
+.mkline .mkb{stop-color:var(--box-before)}.mkline .mka{stop-color:var(--box-after)}.mkline .mkm{stop-color:color-mix(in srgb,var(--box-before),var(--box-after))}
+.mkline circle{fill:none;stroke-width:2;stroke:var(--box-before)}.mkline circle.mka{stroke:var(--box-after)}
+/* numbers as words carry them: the header row and the chip */
+.mkn{flex:none;display:inline-block;min-width:18px;height:17px;padding:0 var(--s1);border-radius:var(--r-sm);background:var(--box-after);color:#fff;font-size:var(--fs-cap);line-height:17px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}.mkn.b{background:var(--box-before)}
+.mkname{font-weight:var(--w-semi);overflow:hidden;text-overflow:ellipsis}.mkpl{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}.mkerr{color:var(--fail)}
+.mkhc{display:inline-flex;align-items:center;gap:7px;max-width:min(26em,100%);height:30px;padding:0 10px 0 7px;border:0;border-radius:var(--s2);background:var(--surface);box-shadow:0 0 0 1px var(--hairline);color:var(--ink);font:inherit;font-size:var(--fs-body);white-space:nowrap;cursor:pointer;transition:background-color .16s}
+.mkhc[hidden]{display:none}.mkhc.more{padding:0 10px;color:var(--ink-2)}
+.mkhc:hover,.mkhc.sel{background:var(--well)}.mkhc.sel{box-shadow:0 0 0 1.5px var(--ink-2)}.mkhc:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.mkhc.err{box-shadow:0 0 0 1px var(--fail)}
+/* the chip: one surface, two layers laid out at their final size; opening uncovers it and crossfades */
+.mkchip{position:absolute;left:0;top:0;z-index:30;filter:drop-shadow(0 0 .5px var(--chip-shade)) drop-shadow(0 5px 14px var(--chip-shade));pointer-events:none;--chip-shade:color-mix(in srgb,var(--shade) 24%,transparent);font-size:var(--fs-body);line-height:var(--lh-body)}
+.mksf{position:absolute;left:0;top:0;background:var(--surface);color:var(--ink);pointer-events:auto;cursor:pointer}
+.mkchip.off .mksf,.mkchip.off .mksw{pointer-events:none}
+.mksf:focus-visible{outline:2px solid var(--ink);outline-offset:-3px;border-radius:10px}
+.mkcl{position:absolute;left:0;top:0;display:flex;align-items:center;gap:7px;height:30px;padding:0 12px 0 7px;white-space:nowrap;width:max-content}
+.mkcl .vb{color:var(--before)}.mkcl .va{color:var(--after)}.mkcl .err{box-shadow:inset 0 0 0 1.5px var(--fail);border-radius:3px;padding:0 3px}
+.mkarrow{flex:none;color:var(--ink-2);fill:none;stroke:currentColor;stroke-width:1.2}
+.mkop{position:absolute;left:0;top:0;width:max-content;visibility:hidden}
+.mkred{padding:13px 17px 14px;font-size:16px;line-height:25px;max-width:500px;max-height:46vh;overflow:auto;overflow-wrap:anywhere;text-wrap:balance;cursor:text;-webkit-user-select:text;user-select:text}
+.mkred del{color:var(--before);text-decoration-thickness:1.5px}.mkred ins{color:var(--after);text-decoration:none;font-weight:var(--w-semi)}
+.mkchip .ws{color:var(--warn);font-weight:var(--w-semi)}
+.mkop.two.mkred{padding-right:48px;max-width:540px}.mkop.two.mklens{padding-right:44px}
+.mklens{padding:10px;display:flex;gap:10px}.mklens.col{flex-direction:column}
+.mkcut{position:relative;display:block;padding:8px 10px;border-radius:var(--r-sm);overflow:hidden;line-height:0}.mkcut canvas{display:block}.mkcut svg{position:absolute;inset:0;width:100%;height:100%}.mkcut .before{fill:var(--box-before)}.mkcut .after{fill:var(--box-after)}
+.mksw{position:absolute;left:0;top:0;width:28px;height:28px;padding:0;border:0;border-radius:7px;display:grid;place-items:center;background:none;color:var(--ink-2);cursor:pointer;pointer-events:auto;opacity:0}.mksw:hover{background:var(--well);color:var(--ink)}
+.mksw svg{grid-area:1/1;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;transition:opacity .16s}.mksw[data-v=R] .iR,.mksw[data-v=L] .iL{opacity:0}
+
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

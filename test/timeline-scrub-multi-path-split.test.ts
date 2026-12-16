@@ -10,7 +10,7 @@ function lines(folder: string, said: string[], platform: "win32" | "darwin"): st
   try {
     const t = buildTimeline({
       taskId: 1, build: "test-build", folder, valuesExpiredAt: null, removals: [], stored: new Map(), formats: new Map(), quickLook: true, look: fakeLook(),
-      ops: [...said.map((s, i) => call(`k${i}`, { desc: "", at: 10 + i, said: s })), prompt("s1", ["go"]), stop("s1", "ok")],
+      ops: [...said.map((s, i) => call(`k${i}`, { desc: s, at: 10 + i })), prompt("s1", ["go"]), stop("s1", "ok")],
       fileStates: [],
     });
     return t.requests.flatMap((r) => r.runs.flatMap((u) => u.calls.map((c) => c.line.text)));

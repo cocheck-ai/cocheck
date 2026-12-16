@@ -161,9 +161,9 @@ describe("every row has a slot of its own", () => {
     const s = p.slots().sort((x, y) => x.top - y.top);
     for (let i = 1; i < s.length; i++) assert.ok(s[i]!.top >= s[i - 1]!.top + s[i - 1]!.h, `${s[i]!.n.textContent} starts at ${s[i]!.top}, inside ${s[i - 1]!.n.textContent} (${s[i - 1]!.top} + ${s[i - 1]!.h})`);
     const kinds = s.map((x) => (has(x.n, "quiet") ? `quiet:${x.n.textContent}` : has(x.n, "hdr") ? `hdr:${x.h}` : has(x.n, "fgroup") ? `fail:${x.h}` : `stop:${x.h}`));
-    // every row is 28 px; a request is a section header with 8 px of air above its 28 px line
-    assert.deepEqual(kinds, ["stop:36", "stop:28", "fail:28", "hdr:28", "stop:28", "quiet:2 commands, no file changed"]);
-    assert.equal(parseFloat(String(s[s.length - 1]!.n.style.height)), 22, "a quiet row is 22 px");
+    // every row is 28 px, requests and quiet rows too, so the nodes sit evenly on the line
+    assert.deepEqual(kinds, ["stop:28", "stop:28", "fail:28", "hdr:28", "stop:28", "quiet:2 commands, no file changed"]);
+    assert.equal(parseFloat(String(s[s.length - 1]!.n.style.height)), 28, "a quiet row is 28 px");
   });
 
   it("the failure group is a stop whose label carries its count and whose node is the failure ring", async () => {

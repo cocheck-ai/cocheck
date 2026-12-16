@@ -205,7 +205,7 @@ describe("a failed stop's draft saves again against the real verdict route", () 
     assert.doesNotMatch(p, /first note/);
   });
 
-  it("the region-taken rule holds: a region of a stop's LIVE fail is refused on that stop and on another stop, and a superseded one is refused on another stop", async () => {
+  it("the region-taken rule holds: a region of a stop's live fail goes along when that same note is saved again, and is refused on another stop, live or superseded", async () => {
     const s = await setup();
     const id = await s.task();
     const c = await chg(s, id, "notes.txt", "modified");
@@ -213,9 +213,12 @@ describe("a failed stop's draft saves again against the real verdict route", () 
     const stop = `chg-${c.id}`;
     const r1 = await lines(s, id, c);
     assert.equal((await verdict(s, id, stop, { status: "failed", note: "n", regions: [r1] })).status, 200);
-    // live fail: reuse on the same stop (a second fail while the first is live) and elsewhere are both refused
+    // editing the saved note: its spot is told to the page with the step's state, and saving it again keeps the spot (as a copy: one link per region)
+    const spots = async () => (JSON.parse((await s.call("GET", `/timeline/${id}/review/status`)).body.toString()) as { stops: Record<string, { note: string; regions?: Array<{ id: number; where: string }> }> }).stops[stop]!;
+    assert.deepEqual((await spots()).regions?.map((r) => r.id), [r1]);
     const live = await verdict(s, id, stop, { status: "failed", note: "n2", regions: [r1] });
-    assert.equal(live.status, 400); assert.match(live.body.toString(), /already part of a note/);
+    assert.equal(live.status, 200, live.body.toString());
+    const now = await spots(); assert.equal(now.note, "n2"); assert.equal(now.regions?.length, 1); assert.notEqual(now.regions![0]!.id, r1);
     const elsewhere = await verdict(s, id, `chg-${other.id}`, { status: "failed", note: "n3", regions: [r1] });
     assert.equal(elsewhere.status, 400);
     // superseded (U), still refused for another stop

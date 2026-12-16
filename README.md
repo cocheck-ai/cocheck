@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+https://github.com/user-attachments/assets/ed78fd2d-9a84-4210-954b-b18e9dfb936a
+
 If you are an agent I recommend starting here: [AGENTS.md](AGENTS.md)
 
 ---
@@ -44,7 +46,7 @@ For a tracked session, CoCheck keeps the whole file at the start of the task and
 
 Say "show me the review", or run `cocheck open`. The page opens in your browser and shows:
 
-- the before and after of each change, step by step, for every file the task touched;
+- the before and after of each change, step by step, for every file the task touched. An Excel, Word or PowerPoint file opens on how it looks now, with each change marked and numbered; click one to bring in how it looked before, at the same spot, with the rest of the page frosted. "Always open side by side" in the settings shows both from the start;
 - attribution: which agent call made each change, or that several overlapping calls share it, or that it was a hand edit;
 - a pass or fail on each step, so you can send the failed ones back to the agent or sign off.
 
@@ -117,3 +119,7 @@ npm run typecheck
 ```
 
 Source is TypeScript that runs directly under Node 22.18 or newer. Tests run through `npm test`. On a Mac, building also needs the Xcode command-line tools (`xcode-select --install`), which provide `swiftc` for the native helpers. See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## License
+
+CoCheck is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). The connector and harness kits ([public-kit/](public-kit/LICENSE)) and the built-in agent definitions ([harnesses/](harnesses/LICENSE)) are under the MIT License, so what you build from them can carry any license you choose. Version 0.4.1 and earlier were released under MIT and stay under it. See [NOTICE](NOTICE).

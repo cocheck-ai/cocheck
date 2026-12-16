@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { servedFor } from "./helpers/v1-served.ts";
+import { connectorRowDoc } from "../src/connector/row-doc.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 await import(new URL("../src/timeline/rail/assets/view-table.js", import.meta.url).href);
 const VT = (globalThis as any).CoCheckViewTable;
@@ -60,7 +61,7 @@ const viewFor = (key: string) => ({
 const fileStop = (id: string, key: string) => ({ id, label: "d.docx", lane: "main", head: `Claude changed d.docx (${key})`, change: { key, file: "d.docx", kind: "modified", note: "Changed d.docx.", rowNotes: [], moreNote: null, viewUrl: `/timeline/7/view/${key}`, secret: false, secretLine: null, failed: null, ask: null, newFile: null, treeBefore: null, treeAfter: null, cards: [card, card2] } });
 const msgStop = { id: "msg-1", label: "To you", lane: "main", head: "Claude wrote to you", message: { from: "main", to: null, toName: "you", lines: ["All done."] } };
 
-async function boot(over: { stops?: unknown[]; ls?: Record<string, string> | "throws"; hash?: string } = {}) {
+async function boot(over: { served?: unknown; stops?: unknown[]; ls?: Record<string, string> | "throws"; hash?: string } = {}) {
   const stops = over.stops ?? [fileStop("chg-a", "ka"), msgStop, fileStop("chg-b", "kb")];
   const model = { task: 7, folder: "work", actors: [{ id: "main", name: "Claude", chip: "C", color: "#123456" }], stops, files: [] };
   const nodes = new Map<string, N>();
@@ -77,7 +78,7 @@ async function boot(over: { stops?: unknown[]; ls?: Record<string, string> | "th
   const document: any = { body, activeElement: null, getElementById: byId, createElement: (t: string) => mkNode(t), createElementNS: (_: string, t: string) => mkNode(t), createTextNode: (t: string) => { const n = mkNode("#text"); n._text = t; n.nodeType = 3; return n; }, querySelectorAll: (sel: string) => { const m = /^\.bx\.cf\[data-change="([^"]+)"\]$/.exec(sel); return m ? everyNode().filter((n) => n.has("bx") && n.has("cf") && n.attrs["data-change"] === m[1]) : sel === ".row" ? [] : []; }, addEventListener() {} };
   const answer = (j: unknown) => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(j)) });
   const fetchStub = async (u: string) => {
-    if (u.includes("/view/")) { const key = /\/view\/([^/?#]+)/.exec(u)![1]!; views.push(key); if (key === "kx") return { ok: false, status: 500, json: async () => ({}) }; return answer(servedFor(viewFor(key), model, u)); }
+    if (u.includes("/view/")) { const key = /\/view\/([^/?#]+)/.exec(u)![1]!; views.push(key); if (key === "kx") return { ok: false, status: 500, json: async () => ({}) }; if (over.served !== undefined) return answer(over.served); return answer(servedFor(viewFor(key), model, u)); }
     return answer(u.includes("/review/status") ? { stops: {}, passes: null } : u.includes("/review/model") ? model : {});
   };
   const g: Record<string, unknown> = { document, location: { search: "?t=tok", hash: over.hash ?? "#0" }, history: { replaceState() {} }, innerWidth: 1600, URLSearchParams, console, setInterval: () => 1, clearInterval() {}, setTimeout, clearTimeout, fetch: fetchStub, navigator: {},
@@ -211,6 +212,14 @@ describe("Details is for the step on screen", () => {
     p.byId("pbdetails").click(); await p.settle();
     assert.match(p.byId("detpanel").textContent, /Nothing logged\./);
     assert.ok(!p.views.includes("ka"), "the step that is not on show was not read for it");
+  });
+  it("a chip-only step's Details panel says nothing: no Nothing logged line", async () => {
+    const frozen = { spec: "cocheck.changes/2", changes: [{ label: "Workbook", name: "Calculation", kind: "setting", before: "Automatic", after: "Manual" }] };
+    const served = await connectorRowDoc({ connector: "excel", subject: "a.xlsx", served: { kind: "frozen", ref: "r".repeat(64) }, changes: [] } as never, { before: null, after: null, readFrozen: async () => frozen, readPicture: async () => undefined });
+    const p = await boot({ stops: [fileStop("chg-a", "ka")], served });
+    await p.settle();
+    p.byId("pbdetails").click(); await p.settle();
+    assert.ok(!/Nothing logged/.test(p.byId("detpanel").textContent), p.byId("detpanel").textContent);
   });
   it("on a call header the panel holds its own files' notes and not another step's", async () => {
     const call = { id: "k-call", text: "Ran the build" };

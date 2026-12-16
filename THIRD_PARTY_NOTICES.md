@@ -4,10 +4,10 @@ CoCheck ships the following third-party software with its build. Each entry name
 
 ## pdf.js
 
-- What: Mozilla pdf.js, the legacy build files `pdf.min.mjs` and `pdf.worker.min.mjs` from the `pdfjs-dist` package (version pinned in `package.json`).
+- What: Mozilla pdf.js, the legacy build files `pdf.min.mjs`, `pdf.worker.min.mjs` and `pdf.image_decoders.min.mjs` from the `pdfjs-dist` package (version pinned in `package.json`).
 - Where: `dist/vendor/pdfjs/` (copied by `scripts/build.mjs`), with its licence text in `dist/vendor/pdfjs/LICENSE`.
-- Used for: reading every PDF's page sizes, text lines, paragraph places and crops on every OS (`public-kit/helpers/pdf-text.mjs`, in a Node child process); text only, no rendering.
-- Licence: Apache License 2.0. Copyright Mozilla Foundation and the pdf.js contributors. Source: https://github.com/mozilla/pdf.js. Licence text: `node_modules/pdfjs-dist/LICENSE` (copied to `dist/vendor/pdfjs/LICENSE`); copyright line read from the header of `legacy/build/pdf.min.mjs` and `pdf.worker.min.mjs`: "Copyright 2024 Mozilla Foundation".
+- Used for: reading every PDF's page sizes, text lines, paragraph places and crops on every OS (`public-kit/helpers/pdf-text.mjs`, in a Node child process); text only, no rendering. The image decoders read the JPEG pictures a connector sends (`src/connector/jpeg-pixels.ts`).
+- Licence: Apache License 2.0. Copyright Mozilla Foundation and the pdf.js contributors. Source: https://github.com/mozilla/pdf.js. Licence text: `node_modules/pdfjs-dist/LICENSE` (copied to `dist/vendor/pdfjs/LICENSE`); copyright line read from the header of `legacy/build/pdf.min.mjs`, `pdf.worker.min.mjs` and `legacy/image_decoders/pdf.image_decoders.min.mjs`: "Copyright 2024 Mozilla Foundation".
 
 ## Gitleaks rules
 

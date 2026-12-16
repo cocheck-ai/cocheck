@@ -10,7 +10,9 @@ import path from "node:path";
 import { ownNode, requireRun } from "./run-argv.ts";
 import { startConnector, type ConnectorHandle } from "./runner.ts";
 import { checkChanges, ISSUE_CHARS, ISSUES_SHOWN, issuesOf, SYSTEM_OF_TYPE } from "./changes-v1.ts";
-import { decodePng, sameRegion, sameRegionAt, type Pixels } from "./png-pixels.ts";
+import { drawingJpeg } from "./jpeg.ts";
+import { decodeJpeg, withinJpegNoise } from "./jpeg-pixels.ts";
+import { decodePng, sameRegion, sameRegionAt, type Pixels, type Rect } from "./png-pixels.ts";
 import { checkManifest, EXPORT_METHOD, MANIFEST_FILE, MANIFEST_SPEC, type Problem } from "./schema.ts";
 
 export interface CaseResult { id: string; pass: boolean; reason?: string }
@@ -71,13 +73,24 @@ const cellOf = (ref: string): { col: number; row: number } | undefined => {
   return m === null ? undefined : { col: colOf(m[1]!), row: Number(m[2]) };
 };
 
-const readPicture = (dir: string, src: unknown): Pixels | undefined => {
-  if (typeof src !== "string" || src === "") return undefined;
+/** A picture as the pixel check reads it: its dots (undefined: not readable), and whether it is a JPEG, whose dots are never exact. */
+interface ReadPicture { dots?: Pixels; jpeg: boolean }
+const readPicture = (dir: string, src: unknown): ReadPicture => {
+  if (typeof src !== "string" || src === "") return { jpeg: false };
+  let jpeg = /^data:image\/jpeg;/.test(src);
   try {
-    const m = /^data:image\/png;base64,(.*)$/s.exec(src);
-    return decodePng(m !== null ? Buffer.from(m[1]!, "base64") : readFileSync(path.resolve(dir, src)));
+    const m = /^data:image\/(?:png|jpeg);base64,(.*)$/s.exec(src);
+    const bytes = m !== null ? Buffer.from(m[1]!, "base64") : readFileSync(path.resolve(dir, src));
+    if (m === null) jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+    if (!jpeg) return { dots: decodePng(bytes), jpeg };
+    // read as CoCheck keeps it, so what the page would not show is not checked either
+    const kept = drawingJpeg(bytes), got = kept === undefined ? undefined : decodeJpeg(kept.bytes);
+    if (got === undefined || "refused" in got) return { jpeg };
+    const rgba = Buffer.alloc(got.width * got.height * 4, 255);
+    for (let i = 0, o = 0; i < got.raw.length; i += 3, o += 4) { rgba[o] = got.raw[i]!; rgba[o + 1] = got.raw[i + 1]!; rgba[o + 2] = got.raw[i + 2]!; }
+    return { dots: { width: got.width, height: got.height, rgba }, jpeg };
   } catch {
-    return undefined;
+    return { jpeg };
   }
 };
 
@@ -141,11 +154,11 @@ export function gradeLevel(answers: unknown[], ctx: LevelContext): LevelReport {
   // level 3: boxes resolve, and a box over unchanged pixels is demoted
   if (ctx.level === 3 && isObj(doc) && Array.isArray(doc.changes) && failures.length === 0) {
     const pics = new Map((Array.isArray(doc.pictures) ? doc.pictures.filter(isObj) : []).map((p) => [String(p.id), p] as const));
-    const decoded = new Map<string, Pixels | undefined>();
-    const pixels = (p: Obj): Pixels | undefined => {
+    const decoded = new Map<string, ReadPicture>();
+    const pixels = (p: Obj): ReadPicture => {
       const id = String(p.id);
       if (!decoded.has(id)) decoded.set(id, readPicture(ctx.dir, p.src));
-      return decoded.get(id);
+      return decoded.get(id)!;
     };
     (doc.changes as Obj[]).forEach((ch, i) => {
       (Array.isArray(ch.boxes) ? (ch.boxes as Obj[]) : []).forEach((b, j) => {
@@ -162,7 +175,9 @@ export function gradeLevel(answers: unknown[], ctx: LevelContext): LevelReport {
         let mate: Obj | undefined;
         if (grouped) { const c = other.filter((q) => q.group === pic.group && q.order === pic.order); mate = c.length === 1 ? c[0] : undefined; }
         else mate = pic.label !== undefined ? other.find((q) => q.label === pic.label) : other.length === 1 ? other[0] : undefined;
-        const a = pixels(pic), m = mate === undefined ? undefined : pixels(mate);
+        const read = [pixels(pic), ...(mate === undefined ? [] : [pixels(mate)])];
+        const a = read[0]!.dots, m = read[1]?.dots, jpeg = read.some((x) => x.jpeg);
+        if (read.some((x) => x.jpeg && x.dots === undefined)) { warnings.push(`${where}: no pixel check, a JPEG picture could not be read`); return; }
         if (claimsSame && (a === undefined || m === undefined)) { failures.push(`${where}: looksSame cannot be accepted, ${mate === undefined ? "no picture on the other side could be paired with this one" : "the pictures could not be read as 8-bit PNG files to compare"}`); return; }
         if (a === undefined || m === undefined) { warnings.push(`${where}: ${mate === undefined ? "no pixel check, no picture on the other side could be paired with this one" : "no pixel check, the pictures could not be read as 8-bit PNG files"}`); return; }
         // the same change's box on the mate picture, only when the change has exactly one box on this picture and exactly one on the mate: each side is read under its own rect
@@ -171,12 +186,17 @@ export function gradeLevel(answers: unknown[], ctx: LevelContext): LevelReport {
         const mb = own.length === 1 && theirs.length === 1 ? theirs[0] : undefined; // with more than one box on a side nothing links a before box to an after box: same rect
         const mr = mb === undefined ? undefined : resolveBox(mb, mate!, ctx);
         let same: Array<boolean | undefined>;
+        let pairs: Array<[Rect, Rect | undefined]>; // each rectangle here and the one it was compared with on the mate
         if (mr !== undefined && mr.problem === undefined && mr.rects.length > 0) {
           same = r.rects.length === mr.rects.length ? r.rects.map((rect, k) => (pic.side === "before" ? sameRegionAt(a, rect, m, mr.rects[k]!) : sameRegionAt(m, mr.rects[k]!, a, rect))) : [false];
+          pairs = r.rects.map((rect, k) => [rect, r.rects.length === mr.rects.length ? mr.rects[k] : undefined]);
         } else {
           const [bp, ap] = pic.side === "before" ? [a, m] : [m, a];
           same = r.rects.map((rect) => sameRegion(bp, ap, rect));
+          pairs = r.rects.map((rect) => [rect, a.width === m.width && a.height === m.height ? rect : undefined]);
         }
+        // A JPEG's dots are not exact: a difference no larger than compression makes is neither the same nor a change.
+        if (jpeg && !same.every((x) => x === true) && pairs.every(([rect, other]) => other !== undefined && withinJpegNoise(a, rect, m, other))) { warnings.push(`${where}: the pixel check could not decide, the pictures differ under the box only by as much as JPEG compression does`); return; }
         if (claimsSame) {
           // LooksSame is accepted only over identical pixels; a box that says "looks the same" over differing pixels is a lie and fails (it is never demoted or passed).
           if (!same.every((x) => x === true)) failures.push(`${where}: looksSame is true but the before and after pixels under the box differ`);

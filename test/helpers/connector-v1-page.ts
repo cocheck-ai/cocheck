@@ -90,6 +90,8 @@ export interface PageCapture {
   notes: string[];
   /** The comment of every change that has a box, by change id (what hovering or focusing it shows). */
   cards: Array<{ id: string; comment: string }>;
+  /** The step's chip row (cocheck.changes/2): each open chip's text, then the folded line. */
+  chips: string[];
   /** Every change that shows on no side of a picture, as its note in the Details panel (fix/notes-panel; was the words list under the panes). */
   wordsList: string[];
   /** The change id of each of those notes, in the same order. */
@@ -170,6 +172,7 @@ export async function drivePage(pm: PairModel, serve: (key: string, file: string
     panes: { before: all(byId("tb")).filter((n) => n.tag === "button").length, after: all(byId("ta")).filter((n) => n.tag === "button").length },
     notes: all(byId("notes")).filter((n) => n.has("note")).map((n) => n.textContent),
     cards,
+    chips: all(byId("chiprow")).filter((n) => n.has("chip2") || n.has("chipfold")).map((n) => n.textContent),
     wordsIds: words.map((e) => e.change ?? ""),
     wordsList: words.map((e) => e.text),
     boxes: bx.map((n) => ({ change: n.attrs["data-change"]!, side: n.attrs["data-side"] ?? "", pane: paneOfNode(n), at: at(n) })).sort((a, b) => natural(a.change, b.change) || a.side.localeCompare(b.side) || a.at.localeCompare(b.at)),

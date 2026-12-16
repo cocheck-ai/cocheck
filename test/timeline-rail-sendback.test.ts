@@ -81,6 +81,23 @@ describe("the prompt is built from the record", () => {
     assert.ok(!/Sheet|cell|page \d/i.test(out.prompt));
   });
 
+  it("names which version of its file a failed step made, as the page's version cards count them, and only when the file has more than one", () => {
+    const f = fixture({ "chg-c1": "wrong", "chg-c3": "also wrong" });
+    f.model.files = [
+      { file: "/work/budget.xlsx", name: "budget.xlsx", start: "kept", versions: [{ stop: "chg-c1" }, { stop: "chg-later" }, { stop: "chg-last" }] },
+      { file: "/work/slides.pdf", name: "slides.pdf", start: "kept", versions: [{ stop: "chg-c3" }] },
+    ];
+    const out = buildSendBack(f.model, f.timeline, f.summary);
+    assert.match(out.prompt, /Where: \/work\/budget\.xlsx, version 1 of 3\n/);
+    assert.match(out.prompt, /Where: \/work\/slides\.pdf\n/);
+    f.model.files[0].versions = [{ stop: "chg-before" }, { stop: "chg-c1" }];
+    assert.match(buildSendBack(f.model, f.timeline, f.summary).prompt, /Where: \/work\/budget\.xlsx, version 2 of 2, the latest\n/);
+    f.model.files[0].ref = "/outside/budget.xlsx";
+    assert.match(buildSendBack(f.model, f.timeline, f.summary).prompt, /Where: \/work\/budget\.xlsx\n/, "outside files of one name share an entry, so no version is claimed");
+    delete f.model.files[0].ref; f.model.files[0].versions[1].secret = true;
+    assert.match(buildSendBack(f.model, f.timeline, f.summary).prompt, /Where: \/work\/budget\.xlsx\n/, "nor for a secret file, which carries no sign that it is outside");
+  });
+
   it("is deterministic: the same record gives the same text", () => {
     const f = fixture({ "chg-c1": "x", "chg-c3": "y" });
     assert.equal(buildSendBack(f.model, f.timeline, f.summary).prompt, buildSendBack(f.model, f.timeline, f.summary).prompt);
@@ -325,12 +342,13 @@ describe("every change in a failed stop is listed or counted", () => {
 });
 
 describe("the page clears the prompt", () => {
-  it("hides and empties the prompt box whenever the failed set may have changed", async () => {
+  it("hides and empties the prompt box whenever the failed set or the notes it stands on changed", async () => {
     const { readFile } = await import("node:fs/promises");
     const js = await readFile(path.resolve(import.meta.dirname, "../src/timeline/rail/assets/review.js"), "utf8");
     const fn = js.slice(js.indexOf("function noteFailed"), js.indexOf("function noteFailed") + 300);
     assert.match(fn, /clearPrompt\(\)/);
-    assert.match(js, /function clearPrompt\(force\)[^\n]*sbout[^\n]*hidden = true[^\n]*sbtext[^\n]*value = ''/);
+    assert.match(js, /function clearPrompt\(force\) \{\n[^\n]*sbKeyAt === sbKey\(\)[^\n]*return;\n\s*emptyPrompt\(\);/, "it goes when what the panel stands on changed");
+    assert.match(js, /function emptyPrompt\(\)[^\n]*sbout[^\n]*hidden = true[^\n]*sbtext[^\n]*value = ''/);
   });
 });
 

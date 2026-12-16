@@ -60,18 +60,16 @@ async function rig(example: string) {
 
 
 describe("the toy connectors' served documents drawn by the page", () => {
-  it("toy-level-1: 'Change list from toy-level-1', cards only, tally line", async () => {
+  it("toy-level-1: a list with no pictures is its open chips only, no sentence", async () => {
     const r = await rig("toy-level-1");
     const { doc } = await r.capture("edit");
     const p = await drawn(doc);
-    const t = p.byId("bodyview").textContent;
-    assert.ok(p.details().includes("Change list from toy-level-1"), p.details());
-    assert.ok(p.details().includes("1 changed"));
-    assert.ok(!/Change list from|1 changed/.test(t), "the source and tally lines are Details notes, not in the page flow");
-    assert.ok(t.includes("buy oat milk"));
+    const t = p.byId("chiprow").textContent;
+    for (const want of ["Note n1", "buy milk", "\u2192", "buy oat milk"]) assert.ok(t.includes(want), t);
+    assert.ok(!/Change list from|1 changed/.test(t + p.byId("bodyview").textContent), "no source or tally sentence on the page");
     assert.equal(p.byId("stage").hidden, true);
   });
-  it("toy-level-3: 'Picture from toy-level-3' over the stage, with the state text as the picture and the change boxed", async () => {
+  it("toy-level-3: the state text as the picture and the change boxed, no source line over the stage", async () => {
     const r = await rig("toy-level-3");
     const { doc } = await r.capture("create");
     const p = await drawn(doc);

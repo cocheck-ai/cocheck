@@ -6,7 +6,7 @@ class Cocheck < Formula
   homepage "https://github.com/cocheck-ai/cocheck"
   url "https://registry.npmjs.org/cocheck/-/cocheck-0.0.0.tgz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-  license "MIT"
+  license "AGPL-3.0-only"
 
   depends_on :macos
   depends_on "node"

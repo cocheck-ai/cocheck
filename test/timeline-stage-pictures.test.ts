@@ -83,7 +83,7 @@ const has = (n: Node, c: string) => n.className.split(/\s+/).includes(c);
 type R = { x: number; y: number; w: number; h: number };
 interface VTApi {
   sceneOf(d: unknown): any; unionRect(r: R[]): R | null; cropRegion(r: R[], w: number, h: number): R | null; mateOf(p: any, o: any[]): any;
-  closeUpPlan(s: any, id: string): any; closeUp(plan: any, colW: number, maxH: number, minH?: number): any; rowHeight(s: any, ids: string[], colW: number, maxH: number): number; zoomFor(o: Record<string, number>): number; stripOf(p: any[], m: any[]): any[]; pictureName(p: any): string;
+  stripOf(p: any[], m: any[]): any[]; pictureName(p: any): string;
 }
 async function vt(): Promise<VTApi> {
   const ctx = vm.createContext({ console });
@@ -129,19 +129,6 @@ describe("close-up crop rules (pure)", () => {
     const tall = VT.cropRegion([{ x: 400, y: 400, w: 200, h: 100 }], 1600, 900)!;
     assert.ok(Math.abs(tall.h - (100 + 2 * (1600 * 0.007 + 24))) < 1e-9, "a box that is not wide keeps its plain padding");
   });
-  it("rowHeight: the tallest close-up of the changes, and a close-up given that height shows more of the picture, never a larger scale", async () => {
-    const VT = await vt();
-    const d = doc([pic("b1", "before", 1), pic("a1", "after", 3)], [{ id: "c1", mark: "changed", boxes: [box("b1", 100, 100, 200, 20), box("a1", 100, 100, 200, 20)] }, { id: "c2", mark: "changed", boxes: [box("b1", 100, 500, 200, 200), box("a1", 100, 500, 200, 200)] }]);
-    const sc = VT.sceneOf(d);
-    const h1 = VT.closeUp(VT.closeUpPlan(sc, "c1"), 800, 360)!, h2 = VT.closeUp(VT.closeUpPlan(sc, "c2"), 800, 360)!;
-    assert.ok(h2.height > h1.height, "the changes differ in height alone");
-    assert.equal(VT.rowHeight(sc, ["c1", "c2"], 800, 360), h2.height);
-    assert.equal(VT.rowHeight(sc, ["c1", "nope"], 800, 360), h1.height);
-    const grown = VT.closeUp(VT.closeUpPlan(sc, "c1"), 800, 360, h2.height)!;
-    assert.equal(grown.height, h2.height, "the row height is the same across the step");
-    assert.equal(grown.scale, h1.scale, "scale unchanged");
-    assert.ok(grown.after.h > h1.after.h, "more of the picture around the change");
-  });
   it("the region is the union of the rects, padded around the drawn box by a fifth of the box (at least 24 px), clipped to the picture", async () => {
     const VT = await vt();
     assert.deepEqual({ ...VT.unionRect([{ x: 100, y: 100, w: 50, h: 20 }, { x: 300, y: 90, w: 10, h: 10 }, { x: 0, y: 0, w: 0, h: 5 }])! }, { x: 100, y: 90, w: 210, h: 30 });
@@ -161,39 +148,6 @@ describe("close-up crop rules (pure)", () => {
     assert.equal(VT.mateOf(a, [p("b0", { label: "Before, Slide 1" }), p("b1", { label: "Before, Slide 2" })]).id, "b1", "then the label");
     assert.equal(VT.mateOf(a, [p("only", { label: "x" })]).id, "only", "then the only picture");
     assert.equal(VT.mateOf(a, [p("b0", { label: "x" }), p("b1", { label: "y" })]), null);
-  });
-  it("closeUpPlan: each side's own box; a box on one side only borrows the rect on a same-sized mate, else the one crop alone; highlights join the union", async () => {
-    const VT = await vt();
-    const both = VT.sceneOf(doc([pic("b1", "before", 1), pic("a1", "after", 2)], [{ id: "c1", mark: "changed", boxes: [box("b1", 100, 100, 80, 40), box("a1", 120, 100, 80, 40, [{ x: 300, y: 110, w: 20, h: 10 }])] }]));
-    const pl = VT.closeUpPlan(both, "c1");
-    assert.equal(pl.before.pane.id, "b1"); assert.equal(pl.after.pane.id, "a1");
-    assert.equal(pl.before.rects[0].x, 100); assert.equal(pl.after.rects.length, 2, "rect plus its highlight");
-    const added = VT.sceneOf(doc([pic("b1", "before", 1), pic("a1", "after", 2)], [{ id: "c1", mark: "added", boxes: [box("a1", 120, 100, 80, 40)] }]));
-    const pa = VT.closeUpPlan(added, "c1");
-    assert.equal(pa.before.pane.id, "b1", "same width and height: the mate shows the same rect"); assert.equal(pa.before.boxed, false); assert.equal(pa.before.rects[0].x, 120);
-    const resized = VT.sceneOf(doc([pic("b1", "before", 1, { width: 1200 }), pic("a1", "after", 2)], [{ id: "c1", mark: "added", boxes: [box("a1", 120, 100, 80, 40)] }]));
-    assert.equal(VT.closeUpPlan(resized, "c1").before, null, "a mate of another size: the one crop alone");
-    assert.equal(VT.closeUpPlan(VT.sceneOf(doc([pic("b1", "before", 1), pic("a1", "after", 2)], [{ id: "c1", mark: "changed" }])), "c1"), null, "no box, no close-up");
-  });
-  it("closeUp: one scale for both sides, never past one picture pixel per CSS pixel; skipped over half the picture or under 1.2x", async () => {
-    const VT = await vt();
-    const plan = (w: number, h: number, r: R, W = 1600, H = 900) => ({ before: null, after: { pane: { id: "a", picture: { width: W, height: H } }, rects: [r], boxed: true } });
-    const cu = VT.closeUp(plan(0, 0, { x: 700, y: 400, w: 120, h: 40 }), 548, 360)!;
-    assert.ok(cu, "a small box gets a close-up");
-    assert.ok(cu.scale <= 1, "at most one picture pixel per CSS pixel"); assert.ok(cu.gain >= 1.2);
-    assert.ok(Math.abs(cu.after.w * cu.scale - 548) < 1e-6, "the crop fills the column width");
-    assert.ok(cu.after.x <= 700 && cu.after.x + cu.after.w >= 820, "the box is inside the crop");
-    assert.equal(VT.closeUp(plan(0, 0, { x: 0, y: 0, w: 1300, h: 600 }), 548, 360), null, "covers more than half the picture");
-    assert.equal(VT.closeUp(plan(0, 0, { x: 100, y: 100, w: 1100, h: 60 }), 548, 360), null, "a wide box gains under 1.2x");
-    assert.equal(VT.closeUp(plan(0, 0, { x: 100, y: 100, w: 40, h: 20 }, 600, 400), 548, 360), null, "a 600 px picture in a 548 px column can gain at most 1.09x without going blurry");
-    const two = VT.closeUp({ before: { pane: { id: "b", picture: { width: 1600, height: 900 } }, rects: [{ x: 100, y: 100, w: 300, h: 40 }], boxed: true }, after: { pane: { id: "a", picture: { width: 1600, height: 900 } }, rects: [{ x: 100, y: 100, w: 120, h: 40 }], boxed: true } }, 548, 360)!;
-    assert.ok(Math.abs(two.before.w - two.after.w) < 1e-6 && Math.abs(two.before.h - two.after.h) < 1e-6, "same region size on both sides (one scale)");
-  });
-  it("zoomFor: never below fit-width, never past the picture's pixels, the box at about 60% of the pane", async () => {
-    const VT = await vt();
-    assert.equal(VT.zoomFor({ boxW: 400, boxH: 50, paneW: 500, paneH: 700, fitW: 500, picW: 1600 }), 1, "a big box stays at fit-width");
-    assert.equal(VT.zoomFor({ boxW: 50, boxH: 20, paneW: 500, paneH: 700, fitW: 500, picW: 1000 }), 2, "capped at the picture's own pixels (1000/500)");
-    assert.equal(VT.zoomFor({ boxW: 100, boxH: 20, paneW: 500, paneH: 700, fitW: 500, picW: 4000 }), 3);
   });
   it("stripOf: thumbnail for an image, numbered chip otherwise, a dot for a box or changed, a place for a missing picture", async () => {
     const VT = await vt();
@@ -275,12 +229,11 @@ describe("stage order, ring and labels", () => {
     const btns = tree2(p.byId("sta")).filter((n) => has(n, "pst"));
     assert.deepEqual(btns.map((b) => has(b, "on")), [false, false, true], "a3 holds the change");
   });
-  it("goStep lays the close-up row out before it centres the box, and the row keeps one height across the step", async () => {
+  it("goStep lays the ring out before it centres the box, and the stage keeps no close-up row", async () => {
     const src = await readFile(new URL("../src/timeline/rail/assets/review.js", import.meta.url), "utf8");
     const body = src.slice(src.indexOf("function goStep("), src.indexOf("function stepChange("));
-    assert.ok(body.indexOf("paintCloseUp(") > 0 && body.indexOf("paintCloseUp(") < body.indexOf("centreIn("), "paintCloseUp runs before centreIn");
-    assert.ok(!/centreIn[\s\S]*paintCloseUp\(/.test(body), "and not again after it");
-    assert.match(src, /VT\.rowHeight\(/, "the row height comes from the whole step");
+    assert.ok(body.indexOf("paintRing(") > 0 && body.indexOf("paintRing(") < body.indexOf("centreIn("), "paintRing runs before centreIn");
+    assert.ok(!/paintCloseUp|VT\.rowHeight|VT\.closeUp/.test(src), "no close-up code is left on the page");
   });
   it("a request row's aria-label never ends in a double period", async () => {
     const src = await readFile(new URL("../src/timeline/rail/assets/review.js", import.meta.url), "utf8");

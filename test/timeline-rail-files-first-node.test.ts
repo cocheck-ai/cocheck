@@ -121,11 +121,11 @@ describe("strip order and arrow keys", () => {
       assert.deepEqual(curP(p), ["0"], "stops at Before task");
     } finally { p.cleanup(); }
   });
-  it("the shell has no keyboard hint sentence, and no Now/End frame is styled", async () => {
+  it("the shell has no keyboard hint sentence, and the strip marks its two ends and only them", async () => {
     const html = renderReviewShell(1);
     assert.doesNotMatch(html, /back in time|from the final product/);
     assert.match(html, /aria-label="Versions, oldest first"/);
     const p = await boot("#v=files&f=" + encodeURIComponent("a.csv"));
-    try { assert.ok(!p.byId("strip").children.some((n) => / end\b/.test(" " + n.className))); } finally { p.cleanup(); }
+    try { assert.deepEqual(p.byId("strip").children.map((n) => /\bedge (start|end)\b/.exec(n.className)?.[1] ?? "").filter((x, i, a) => x !== "" || (i > 0 && i < a.length - 1 && a[i - 1] !== "")), ["start", "", "end"]); } finally { p.cleanup(); }
   });
 });

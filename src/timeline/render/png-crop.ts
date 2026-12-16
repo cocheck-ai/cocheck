@@ -5,6 +5,7 @@ import { deflateSync, inflateSync } from "node:zlib";
  * previews: both are 8-bit RGBA, non-interlaced). It reads 8-bit, non-interlaced PNGs of color types 0 (gray), 2 (RGB), 3 (palette), 4 (gray and
  * alpha) and 6 (RGBA). Anything else is refused with a reason, never a guessed picture. The output keeps the source's color type, palette and
  * transparency, and every output pixel is the source pixel at its place: nothing is scaled, blended or re-quantised.
+ * A connector's JPEG is decoded elsewhere (src/connector/jpeg-pixels.ts) and cut here from its dots (cropRgb, cropRgbPath), the result a PNG too.
  */
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -91,6 +92,12 @@ export function pngInfo(png: Buffer): PngInfo | { refused: string } {
   return "refused" in p ? p : { width: p.width, height: p.height, colorType: p.colorType };
 }
 
+/** A picture's dots, decoded: 8-bit RGB rows (`width * 3` each). What a JPEG is cut from. */
+export interface RgbPicture { raw: Buffer; width: number; height: number }
+
+const insideOf = (p: { width: number; height: number }, x: number, y: number, w: number, h: number): boolean =>
+  [x, y, w, h].every(Number.isSafeInteger) && x >= 0 && y >= 0 && w >= 1 && h >= 1 && x + w <= p.width && y + h <= p.height;
+
 /** Undoes the PNG row filters in place: returns the raw rows, `stride` bytes each. */
 function unfilter(data: Buffer, width: number, height: number, bpp: number): Buffer | null {
   const stride = width * bpp;
@@ -134,7 +141,7 @@ function unfilter(data: Buffer, width: number, height: number, bpp: number): Buf
 export function cropPng(png: Buffer, x: number, y: number, w: number, h: number): { png: Buffer } | { refused: string } {
   const p = parse(png);
   if ("refused" in p) return p;
-  if (![x, y, w, h].every(Number.isSafeInteger) || x < 0 || y < 0 || w < 1 || h < 1 || x + w > p.width || y + h > p.height) return { refused: "the rectangle is not inside the picture" };
+  if (!insideOf(p, x, y, w, h)) return { refused: "the rectangle is not inside the picture" };
   const bpp = CHANNELS[p.colorType]!;
   let raw: Buffer | null;
   try {
@@ -143,6 +150,17 @@ export function cropPng(png: Buffer, x: number, y: number, w: number, h: number)
     raw = null;
   }
   if (raw === null) return { refused: "the PNG's picture data is damaged" };
+  return { png: cutRect(raw, p, x, y, w, h) };
+}
+
+/** The same cut of a picture already decoded: an RGB PNG whose pixels are exactly the picture's pixels of that rectangle. */
+export function cropRgb(p: RgbPicture, x: number, y: number, w: number, h: number): { png: Buffer } | { refused: string } {
+  if (!insideOf(p, x, y, w, h)) return { refused: "the rectangle is not inside the picture" };
+  return { png: cutRect(p.raw, { width: p.width, colorType: 2, keep: [] }, x, y, w, h) };
+}
+
+function cutRect(raw: Buffer, p: Pick<Parsed, "width" | "colorType" | "keep">, x: number, y: number, w: number, h: number): Buffer {
+  const bpp = CHANNELS[p.colorType]!;
   const stride = p.width * bpp;
   const rows = Buffer.alloc(h * (w * bpp + 1));
   for (let r = 0; r < h; r++) raw.copy(rows, r * (w * bpp + 1) + 1, (y + r) * stride + x * bpp, (y + r) * stride + (x + w) * bpp);
@@ -151,7 +169,7 @@ export function cropPng(png: Buffer, x: number, y: number, w: number, h: number)
   ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8;
   ihdr[9] = p.colorType;
-  return { png: Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), ...p.keep.map((k) => chunk(k.type, k.data)), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]) };
+  return Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), ...p.keep.map((k) => chunk(k.type, k.data)), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
 
 /** Decodes a croppable PNG to its raw pixel bytes (`width * channels` per row), for tests and checks. */
@@ -208,14 +226,26 @@ function toRgba(p: Parsed): Buffer | null {
 export function cropPngPath(png: Buffer, x: number, y: number, w: number, h: number, points: Array<[number, number]>): { png: Buffer } | { refused: string } {
   const p = parse(png);
   if ("refused" in p) return p;
-  if (![x, y, w, h].every(Number.isSafeInteger) || x < 0 || y < 0 || w < 1 || h < 1 || x + w > p.width || y + h > p.height || points.length < 3) return { refused: "the rectangle is not inside the picture" };
+  if (!insideOf(p, x, y, w, h) || points.length < 3) return { refused: "the rectangle is not inside the picture" };
   const rgba = toRgba(p);
   if (rgba === null) return { refused: "the PNG's picture data is damaged" };
+  return { png: cutPath(rgba, p.width, x, y, w, h, points) };
+}
+
+/** The same cut with a path on it, of a picture already decoded. */
+export function cropRgbPath(p: RgbPicture, x: number, y: number, w: number, h: number, points: Array<[number, number]>): { png: Buffer } | { refused: string } {
+  if (!insideOf(p, x, y, w, h) || points.length < 3) return { refused: "the rectangle is not inside the picture" };
+  const rgba = Buffer.alloc(p.width * p.height * 4, 255);
+  for (let i = 0, o = 0; i < p.raw.length; i += 3, o += 4) { rgba[o] = p.raw[i]!; rgba[o + 1] = p.raw[i + 1]!; rgba[o + 2] = p.raw[i + 2]!; }
+  return { png: cutPath(rgba, p.width, x, y, w, h, points) };
+}
+
+function cutPath(rgba: Buffer, width: number, x: number, y: number, w: number, h: number, points: Array<[number, number]>): Buffer {
   const rows = Buffer.alloc(h * (w * 4 + 1));
   const edges = points.map((a, i) => [a, points[(i + 1) % points.length]!] as const).map(([a, b]) => [a[0] - x, a[1] - y, b[0] - x, b[1] - y] as const);
   for (let r = 0; r < h; r++) {
     const o = r * (w * 4 + 1);
-    rgba.copy(rows, o + 1, ((y + r) * p.width + x) * 4, ((y + r) * p.width + x + w) * 4);
+    rgba.copy(rows, o + 1, ((y + r) * width + x) * 4, ((y + r) * width + x + w) * 4);
     // even-odd along this row: the pixels whose centre lies between an odd and the next crossing are inside
     const yc = r + 0.5;
     const xs: number[] = [];
@@ -252,5 +282,5 @@ export function cropPngPath(png: Buffer, x: number, y: number, w: number, h: num
   ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8;
   ihdr[9] = 6;
-  return { png: Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]) };
+  return Buffer.concat([SIGNATURE, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }

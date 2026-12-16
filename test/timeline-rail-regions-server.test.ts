@@ -16,6 +16,7 @@ import { decodePng } from "../src/timeline/render/png-crop.ts";
 import { regionsById, regionsForVerdict } from "../src/timeline/rail/regions.ts";
 import { encodePng } from "./fixtures/png-encode.ts";
 import { PRODUCTION_BUILTIN_CONNECTORS, setBuiltinConnectorsForTest } from "../src/connector/builtins.ts";
+import { freezeChanges } from "../src/connector/frozen.ts";
 
 // The region route, the server-side crop, the record and the links.
 // The PDF page picture comes from a stand-in PDFKit helper (macOS only, so the PDF tests skip elsewhere); every pixel of a stand-in picture is
@@ -93,7 +94,7 @@ async function setup() {
    * One task. Step 1 creates doc.pdf (v1), art.png (v1), notes.txt, book.xlsx and .env; step 2 changes art, notes and book and doc.pdf (v2);
    * step 3 changes doc.pdf (v3); step 4 deletes doc.pdf. doc.pdf has four changes: created, modified, modified, deleted.
    */
-  const task = async (name = "a", office = false): Promise<number> => {
+  const task = async (name = "a", office = false, pics?: { shown: Buffer; secret: Buffer; unnamed: Buffer }): Promise<number> => {
     const work = path.join(home, "work", name);
     await mkdir(work, { recursive: true });
     const client = `claude-hook:${work}`;
@@ -115,7 +116,20 @@ async function setup() {
       // Office files (and the LibreOffice removal): a memo and a deck, created in step 5.
       const docx = Buffer.from("PK\u0003\u0004 memo docx bytes"), pptx = Buffer.from("PK\u0003\u0004 deck pptx bytes");
       for (const b of [docx, pptx]) await writeSealed(path.join(states, sha(b)), b);
-      step(5, [st("memo.docx", docx, null), st("deck.pptx", pptx, null)]);
+      const claimedRows: Array<ReturnType<typeof st> & { connector?: string; changesSha256?: string }> = [];
+      if (pics !== undefined) {
+        // connector-read rows with a frozen change list that names a lifted picture; the secret-named row's list names its own picture.
+        const dataUrl = (b: Buffer) => `data:image/png;base64,${b.toString("base64")}`;
+        const list = (b: Buffer) => ({ spec: "cocheck.changes/1", changes: [{ id: "c1", mark: "changed", label: "B2", before: "1", after: "2" }], pictures: [{ id: "p", side: "after", type: "image", src: dataUrl(b), label: "sheet" }], caveats: [] });
+        const shown = await freezeChanges(home, id, list(pics.shown));
+        const hidden = await freezeChanges(home, id, list(pics.secret));
+        await mkdir(path.join(home, "tasks", String(id), "pictures"), { recursive: true });
+        await writeSealed(path.join(home, "tasks", String(id), "pictures", sha(pics.unnamed)), pics.unnamed);
+        const book1 = Buffer.from("PK\u0003\u0004 sheet xlsx bytes"), book2 = Buffer.from("PK\u0003\u0004 credentials xlsx bytes");
+        for (const b of [book1, book2]) await writeSealed(path.join(states, sha(b)), b);
+        claimedRows.push({ ...st("sheet.docx", book1, null), changesSha256: shown.sha256 }, { ...st("credentials.docx", book2, null), changesSha256: hidden.sha256 });
+      }
+      step(5, [st("memo.docx", docx, null), st("deck.pptx", pptx, null), ...claimedRows]);
     }
     return id;
   };
@@ -443,13 +457,13 @@ describe("notes take regions: verdict and send-back", () => {
     await refuse(five);
     await refuse([mine], { status: "passed" });
     await refuse([mine], { status: "not_reviewed" });
-    // the good save works, and then the same region cannot be linked again
+    // the good save works; saving that step's note again (an edit) keeps the region, as a copy
     assert.equal((await verdict(s, id, tx, { regions: [mine] })).status, 200);
     assert.equal(linked(s, id), 1);
     const count = s.ledger.stopVerdictsForTask(id).length;
     const again = await verdict(s, id, tx, { regions: [mine] });
-    assert.equal(again.status, 400);
-    assert.equal(s.ledger.stopVerdictsForTask(id).length, count);
+    assert.equal(again.status, 200);
+    assert.equal(s.ledger.stopVerdictsForTask(id).length, count + 1);
     // a stop that is not a file change has nothing to point at
     assert.equal((await s.call("POST", `/timeline/${id}/review/verdict`, { json: { stop: "chg-nope", status: "failed", note: "x", regions: [mine] } })).status, 404);
   });
@@ -490,5 +504,57 @@ describe("notes take regions: verdict and send-back", () => {
     assert.deepEqual(regionsById(s.ledger, s.home, id, [a, bk]).map((r) => r.stop), [null, null]);
     // no regions: the same body as before the feature
     assert.equal((await s.call("POST", `/timeline/${id}/review/sendback`, { json: { note: "plain" } })).status, 200);
+  });
+});
+
+describe("the region route on a connector-read file", () => {
+  const pngs = { shown: stamped(100, 100, 7), secret: stamped(100, 100, 8), unnamed: stamped(100, 100, 9) };
+  const planted = async (t: { after: (f: () => void) => void }) => {
+    setBuiltinConnectorsForTest(PRODUCTION_BUILTIN_CONNECTORS);
+    t.after(() => setBuiltinConnectorsForTest(undefined));
+    const s = await setup();
+    const id = await s.task("c", true, pngs);
+    cleanups.push(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    const cs = await s.changes(id);
+    return { s, id, sheet: cs.find((c) => c.file.endsWith("sheet.docx"))! };
+  };
+
+  it("a region on a file a connector reads saves, cut from the picture the page shows", async (t) => {
+    const { s, id, sheet } = await planted(t);
+    assert.ok(sheet);
+    const r = await s.region(id, { change: sheet.id, side: "after", kind: "picture", page: null, cpic: sha(pngs.shown), rect: [0.1, 0.2, 0.5, 0.4] });
+    assert.equal(r.status, 200, r.body.toString("utf8"));
+    const rid = answer(r).id;
+    const cut = decodePng(readFileSync(path.join(s.regionsDir(id), readdirSync(s.regionsDir(id))[0]!)));
+    assert.ok(!("refused" in cut));
+    assert.equal(cut.width, 50);
+    assert.equal(cut.height, 40);
+    assert.equal(s.ledger.regionsForTask(id).length, 1);
+    assert.ok(rid > 0);
+  });
+
+  it("a connector-read file with no picture named is a 404 and nothing is saved", async (t) => {
+    const { s, id, sheet } = await planted(t);
+    const r = await s.region(id, { change: sheet.id, side: "after", kind: "picture", page: null, rect: RECT });
+    assert.equal(r.status, 404);
+    assert.equal(s.ledger.regionsForTask(id).length, 0);
+  });
+
+  it("must not: a picture the picture route would refuse (a secret-named row's, or one no change list names) is never cut", async (t) => {
+    const { s, id, sheet } = await planted(t);
+    for (const refused of [pngs.secret, pngs.unnamed, Buffer.from("x")]) {
+      const pic = await s.call("GET", `/timeline/${id}/cpic/${sha(refused)}`);
+      assert.equal(pic.status, 404, "the picture route refuses it");
+      const r = await s.region(id, { change: sheet.id, side: "after", kind: "picture", page: null, cpic: sha(refused), rect: [0.1, 0.2, 0.5, 0.4] });
+      assert.equal(r.status, 404);
+    }
+    assert.equal(s.ledger.regionsForTask(id).length, 0);
+    assert.deepEqual(s.files(id), []);
+  });
+
+  it("the page says in a sentence that a refused spot was not saved, and sends the picture it drew on", () => {
+    const src = readFileSync(new URL("../src/timeline/rail/assets/review.js", import.meta.url), "utf8");
+    assert.match(src, /That spot was not saved: this picture cannot be marked\./);
+    assert.match(src, /body\.cpic = d\.pw\.getAttribute\('data-cpic'\)/);
   });
 });

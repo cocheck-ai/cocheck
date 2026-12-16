@@ -81,7 +81,7 @@ describe("the cost of a manifest pattern is bounded in fact", () => {
     const dir = path.join(import.meta.dirname, "..", "harnesses");
     const loaded = loadHarnessFolder(dir, "built-in", []);
     assert.deepEqual(loaded.errors, []);
-    assert.deepEqual(loaded.profiles.map((p) => p.key).sort(), readdirSync(dir).filter((n) => !n.endsWith(".md")).sort());
+    assert.deepEqual(loaded.profiles.map((p) => p.key).sort(), readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort());
   });
   it("the built-in manifests are data outside src/: the registry reads harnesses/ at the repo root, and the build copies it to dist/harnesses", () => {
     const repo = path.join(import.meta.dirname, "..");

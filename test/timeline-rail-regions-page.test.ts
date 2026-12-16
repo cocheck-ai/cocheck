@@ -194,14 +194,15 @@ describe("the page", () => {
     assert.equal(p.chips("vchips").length, 0, "saved chips leave the box");
   });
 
-  it("a fail box with no spot posts no regions key, and a cancelled box carries none into the next one", async () => {
+  it("a fail box with no spot posts no regions key; a box put away keeps its spot for the next time, and a spot taken off is gone", async () => {
     const p = await boot(["k1"]); await p.openFail();
     const w = p.wrap("before");
     await p.dragOn(w, 200, 100, w, 300, 300);
     p.byId("vfailno").click(); await p.settle();
     assert.equal(p.chips("vchips").length, 0);
     await p.openFail();
-    assert.equal(p.chips("vchips").length, 0);
+    assert.equal(p.chips("vchips").length, 1, "the unsaved note comes back with its spot");
+    p.chips("vchips")[0]!.descendants().find((n) => n.tag === "button")!.click(); await p.settle();
     p.byId("vnote").value = "Plain."; p.byId("vfailgo").click(); await p.settle();
     assert.equal("regions" in p.calls.find((c) => c.url.includes("/review/verdict"))!.body, false);
   });
@@ -223,6 +224,7 @@ describe("the page", () => {
     assert.equal(p.chips("vchips").length, 0, "the box closed with the step");
     await p.openFail();
     assert.equal(p.chips("vchips").length, 0);
+    await new Promise((r) => setTimeout(r, 200)); // the step's view is held back for 150 ms after a fast move; a verdict waits for it
     p.byId("vnote").value = "Other step."; p.byId("vfailgo").click(); await p.settle();
     const v = p.calls.filter((c) => c.url.includes("/review/verdict")).at(-1)!;
     assert.equal(v.body.stop, "chg-k4");
@@ -273,7 +275,7 @@ describe("the page", () => {
     assert.deepEqual(p.calls.find((c) => c.url.includes("/review/notes"))!.body, { text: "look here", regionId: 1, stop: "chg-k1" });
     assert.equal(p.chips("nchips").length, 0);
     p.byId("sendback").click(); await p.settle();
-    assert.deepEqual(p.calls.find((c) => c.url.includes("/review/sendback"))!.body, {});
+    assert.deepEqual(p.calls.find((c) => c.url.includes("/review/sendback"))!.body, { preview: true }, "the panel opens on a preview; Copy records it");
   });
 
   it("a send-back with no spots carries no regions key", async () => {
@@ -298,7 +300,7 @@ describe("the Point tool", () => {
     for (const id of ["regtool", "regpoint", "vfailbox"]) assert.equal(html.split(`id="${id}"`).length - 1, 0, id);
     for (const id of ["regbox", "regfree", "nregbox", "nregfree"]) assert.equal(html.split(`id="${id}"`).length - 1, 1, id);
     const comp = html.slice(html.indexOf('id="pcomp"'), html.indexOf('id="pbact"'));
-    assert.match(comp, />Box</); assert.match(comp, />Freehand</); assert.match(comp, />Save</); assert.match(comp, />Cancel</);
+    assert.match(comp, />Box</); assert.match(comp, />Freehand</); assert.match(comp, />Save</); assert.match(comp, />Close</);
     assert.doesNotMatch(comp.toLowerCase(), /submit|commit|soft|verified/);
   });
 

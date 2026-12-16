@@ -62,8 +62,8 @@ async function rail(views: Array<unknown>) {
   const delays: number[] = [];
   let viewCalls = 0;
   const model = JSON.parse(JSON.stringify(buildRailModel(tl)));
-  // Only the view route counts as a view call; the status route answers a shape the page reads as "no verdicts".
-  const page = makePage(async (u: string) => (u.includes("/review/model") ? ok(model) : u.includes("/view/") ? ok(views[Math.min(viewCalls++, views.length - 1)]) : ok({})), {
+  // Only the view route counts as a view call; the status route answers "no verdicts" (a status it cannot read is retried, with its own timers).
+  const page = makePage(async (u: string) => (u.includes("/review/model") ? ok(model) : u.includes("/view/") ? ok(views[Math.min(viewCalls++, views.length - 1)]) : u.includes("/review/status") ? ok({ stops: {} }) : ok({})), {
     setTimeout: (f: () => void, ms: number) => { if (f.name !== "poll") delays.push(ms); return f.name === "poll" ? 0 : setTimeout(f, 0); },
   });
   const ctx = vm.createContext(page.g);

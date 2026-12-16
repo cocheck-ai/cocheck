@@ -21,15 +21,15 @@ cpSync(path.join(root, "src", "timeline", "rail", "assets"), path.join(dist, "ti
 cpSync(path.join(root, "harnesses"), path.join(dist, "harnesses"), { recursive: true });
 mkdirSync(path.join(dist, "attribution"), { recursive: true });
 cpSync(path.join(root, "src", "attribution", "hooks"), path.join(dist, "attribution", "hooks"), { recursive: true });
-// pdf.js (text only: the PDF reader on every OS, public-kit/helpers/pdf-text.mjs): just the two legacy build files the reader process loads, and
-// the licence; not the 37 MB package with its optional native canvas. pdf-text.mjs finds them at dist/vendor/pdfjs (beside public-kit/).
+// pdf.js (text only: the PDF reader on every OS, public-kit/helpers/pdf-text.mjs): just the two legacy build files the reader process loads, the image decoders
+// (a connector's JPEG pictures, src/connector/jpeg-pixels.ts) and the licence; not the 37 MB package with its optional native canvas. pdf-text.mjs finds them at dist/vendor/pdfjs (beside public-kit/).
 {
   const from = path.join(root, "node_modules", "pdfjs-dist");
   const to = path.join(dist, "vendor", "pdfjs");
   mkdirSync(to, { recursive: true });
-  for (const [src, name] of [[path.join(from, "legacy", "build", "pdf.min.mjs"), "pdf.min.mjs"], [path.join(from, "legacy", "build", "pdf.worker.min.mjs"), "pdf.worker.min.mjs"], [path.join(from, "LICENSE"), "LICENSE"]]) {
+  for (const [src, name] of [[path.join(from, "legacy", "build", "pdf.min.mjs"), "pdf.min.mjs"], [path.join(from, "legacy", "build", "pdf.worker.min.mjs"), "pdf.worker.min.mjs"], [path.join(from, "legacy", "image_decoders", "pdf.image_decoders.min.mjs"), "pdf.image_decoders.min.mjs"], [path.join(from, "LICENSE"), "LICENSE"]]) {
     if (!existsSync(src)) {
-      console.error(`build: ${src} is missing (run npm ci): the PDF reader would not ship, so no PDF or Office page would get text or boxes`);
+      console.error(`build: ${src} is missing (run npm ci): the PDF reader would not ship, so no PDF or Office page would get text or boxes, or no area of a JPEG could be marked`);
       process.exit(1);
     }
     cpSync(src, path.join(to, name));

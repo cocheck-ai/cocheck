@@ -71,12 +71,13 @@ export function noteLines(notes: NonNullable<RegionPrompt["notes"]>): string[] {
 
 /**
  * The "Reviewer pointed at:" lines of one note, unindented: one per region (at most MAX_ROWS, the rest counted), then the region's listed text
- * as "  - " lines (at most MAX_ROWS, the rest counted). A picture path is named only while the file is on disk now; otherwise the locator alone.
+ * as "  - " lines (at most MAX_ROWS, the rest counted). A picture path is named only while the file is on disk now, or is a copy the recorded send-back
+ * makes (`planned`, the preview); otherwise the locator alone.
  */
 export function regionLines(regions: readonly RegionRef[]): string[] {
   const out: string[] = [];
   for (const r of regions.slice(0, MAX_ROWS)) {
-    out.push(`Reviewer pointed at: ${r.where}${r.picture !== null && existsSync(r.picture) ? `, picture ${r.picture}` : ""}`);
+    out.push(`Reviewer pointed at: ${r.where}${r.picture !== null && (r.planned === true || existsSync(r.picture)) ? `, picture ${r.picture}` : ""}`);
     for (const l of r.lines.slice(0, MAX_ROWS)) out.push(`  - ${l}`);
     const left = r.lines.length - MAX_ROWS;
     if (left > 0) out.push(`  - ${left} more ${left === 1 ? "line is" : "lines are"} not listed here.`);
@@ -159,6 +160,17 @@ export function failedStopDetail(model: RailModel, timeline: Timeline, f: Review
   return detail;
 }
 
+/** Which version of its file a step made, as the page's version cards count them: ", version 2 of 3" (", the latest" on the last). Empty when the file has one version or the step is not found, and for a file outside the folder or a secret one: the record keeps its bare name, so two files of one name share an entry and the count could be wrong. */
+function versionOf(model: RailModel, stop: string): string {
+  for (const file of model.files ?? []) {
+    const i = file.versions.findIndex((v) => v.stop === stop);
+    if (i < 0) continue;
+    const n = file.versions.length;
+    return n < 2 || file.ref !== undefined || file.versions[i]!.secret === true ? "" : `, version ${i + 1} of ${n}${i + 1 === n ? ", the latest" : ""}`;
+  }
+  return "";
+}
+
 export function buildSendBack(model: RailModel, timeline: Timeline, summary: ReviewSummary, overallNote = "", regions: RegionPrompt = { byStop: new Map(), overall: [] }): SendBack {
   const overall = overallNote.trim();
   const overallRegions = regionLines(regions.overall);
@@ -171,7 +183,7 @@ export function buildSendBack(model: RailModel, timeline: Timeline, summary: Rev
   const blocks = failed.map((f, i) => {
     const d = failedStopDetail(model, timeline, f, regions.byStop.get(f.stop) ?? []);
     const lines = [`${i + 1}. ${d.head}`];
-    if (d.file !== null) lines.push(`   Where: ${d.file}`);
+    if (d.file !== null) lines.push(`   Where: ${d.file}${versionOf(model, f.stop)}`);
     if (d.whatChanged !== null) lines.push(`   What changed: ${d.whatChanged}`);
     for (const c of d.changes) lines.push(`   - ${c}`);
     if (d.more !== null) lines.push(`   - ${d.more}`);

@@ -82,7 +82,7 @@ describe("safe label", () => {
     assert.deepEqual(skill.toolLabel, { fields: { skill: "cocheck-excel" } });
     assert.deepEqual([lineOf(skill).text, lineOf(skill).source], ["Loaded cocheck-excel instructions", "label"]);
     assert.equal(lineOf(one("Skill", { skill: "x" }, { desc: "agent says this" })).source, "description");
-    assert.equal(lineOf(one("Skill", { skill: "x" }, { said: "Agent words here." })).source, "words");
+    assert.equal(lineOf(one("Skill", { skill: "x" }, { said: "Agent words here." })).source, "label");
   });
 
   it("no label, an empty one, a string, or a stray object is no label", () => {

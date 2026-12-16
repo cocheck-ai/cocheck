@@ -117,7 +117,7 @@ describe("the rail hides the commands that changed nothing by default", () => {
     assert.ok(quietRows(on).length >= 1, "the setting restores today's rows");
     assert.ok(on.everyNode().some((n) => n.has("qtick")), "with their ticks");
     const h = (p: typeof off) => parseFloat(String(p.byId("tl").style.height));
-    assert.equal(h(on) - h(off), 22, "a quiet row is 22px: off, the rail is that much shorter");
+    assert.equal(h(on) - h(off), 28, "a quiet row is 28px: off, the rail is that much shorter");
   });
   it("every real step keeps its row and its place in the keyboard order, either way", async () => {
     const off = await boot({ stops: stops() }), on = await boot({ stops: stops(), ls: SHOW });

@@ -64,8 +64,8 @@ function inGitRepo(folder: string): boolean {
   }
 }
 
-/** The folder `<task folder>/.cocheck/regions`, made owner-only, or null when it may not be used. */
-function deliveryDirOf(home: string, folder: string): string | null {
+/** The path `<task folder>/.cocheck/regions`, made nowhere, or null when it may not be used. */
+function deliveryDirPath(home: string, folder: string): string | null {
   try {
     const top = path.join(folder, DELIVERY_FOLDER);
     const sub = path.join(top, "regions");
@@ -73,6 +73,18 @@ function deliveryDirOf(home: string, folder: string): string | null {
     const realFolder = realpathSync(folder);
     const realHome = realpathSync(home);
     if (deliveryRefusal(path.join(realFolder, DELIVERY_FOLDER), realHome) !== null) return null;
+    return sub;
+  } catch {
+    return null;
+  }
+}
+
+/** The folder `<task folder>/.cocheck/regions`, made owner-only, or null when it may not be used. */
+function deliveryDirOf(home: string, folder: string): string | null {
+  try {
+    const sub = deliveryDirPath(home, folder);
+    if (sub === null) return null;
+    const top = path.dirname(sub);
     mkdirSync(sub, { recursive: true, mode: 0o700 });
     chmodSync(top, 0o700);
     chmodSync(sub, 0o700);
@@ -88,15 +100,29 @@ function deliveryDirOf(home: string, folder: string): string | null {
 /**
  * Gives each picture region of `refs` a delivery copy and returns the refs with `picture` set to the copy's path. A region whose copy cannot be made
  * (no usable folder, refused folder, any failure) keeps its home path; a region with no picture is unchanged.
+ *
+ * `plan` writes nothing in the task folder: it names the path each copy will have, and keeps that name in the home's list so the copy made later
+ * (the send-back recorded at Copy) lands at exactly the path the person was shown. A planned name with no file yet is only a name: the sweep's
+ * forced remove of it is a no-op.
  */
-export function withDeliveryCopies(home: string, taskId: number, folder: string | null, refs: readonly RegionRef[]): RegionRef[] {
+export function withDeliveryCopies(home: string, taskId: number, folder: string | null, refs: readonly RegionRef[], opts: { plan?: boolean } = {}): RegionRef[] {
   if (folder === null || !refs.some((r) => r.picture !== null)) return [...refs];
-  const dir = deliveryDirOf(home, folder);
+  const dir = opts.plan === true ? deliveryDirPath(home, folder) : deliveryDirOf(home, folder);
   if (dir === null) return [...refs];
   const list = readList(home, taskId);
   let changed = false;
   const out = refs.map((r) => {
     if (r.picture === null) return r;
+    if (opts.plan === true) {
+      const known = list[String(r.id)];
+      let target = known !== undefined && path.dirname(known) === dir ? known : undefined;
+      if (target === undefined) {
+        target = path.join(dir, `${randomBytes(16).toString("hex")}.png`);
+        list[String(r.id)] = target;
+        changed = true;
+      }
+      return existsSync(target) ? { ...r, picture: target } : { ...r, picture: target, planned: true as const };
+    }
     try {
       const bytes = readFileSync(r.picture);
       const known = list[String(r.id)];
@@ -118,8 +144,8 @@ export function withDeliveryCopies(home: string, taskId: number, folder: string 
     try {
       writeList(home, taskId, list);
     } catch {
-      // a copy that is not listed would outlive the task: remove the ones just made
-      for (const r of out) if (r.picture !== null && list[String(r.id)] === r.picture) rmSync(r.picture, { force: true });
+      // a copy that is not listed would outlive the task: remove the ones just made (a plan made none)
+      if (opts.plan !== true) for (const r of out) if (r.picture !== null && list[String(r.id)] === r.picture) rmSync(r.picture, { force: true });
       return [...refs];
     }
   }

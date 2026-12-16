@@ -68,7 +68,7 @@ export async function servedOf(s: Awaited<ReturnType<typeof fileSession>>, waitM
 }
 
 describe("a file write on a claimed extension is captured and frozen like a subject", () => {
-  it("toy-level-3 on x.level3.notes.json draws as sent at level 3 (Picture from toy-level-3, boxes), frozen at capture", async () => {
+  it("toy-level-3 on x.level3.notes.json draws as sent (served as a v2 change document, boxes on its lines), frozen at capture", async () => {
     const s = await fileSession("toy-level-3", "x.level3.notes.json", "create");
     const { doc, status, body } = await servedOf(s);
     // Frozen by the review process (no review process ran at the write, so the first load read it), never by the hook.
@@ -77,7 +77,7 @@ describe("a file write on a claimed extension is captured and frozen like a subj
     const changed = rows.filter((x) => x.prevSha256 !== null && !x.changesSha256);
     assert.equal(changed.length, 0, "every changed connector row holds its frozen list");
     assert.equal(status, 200, body);
-    assert.equal(doc.source.level, 3);
+    assert.equal(doc.spec, "cocheck.changes/2");
     const p = await drawn(doc);
     assert.ok(!p.details().includes("Picture from"), p.details()); // the toy sends no renderedBy, so no "Drawn by" line and never the id
     assert.equal(p.byId("stage").hidden, false);
@@ -86,7 +86,7 @@ describe("a file write on a claimed extension is captured and frozen like a subj
   it("toy-level-3: uninstalling the connector after capture leaves the step drawing the same (no live re-ask)", async () => {
     const s = await fileSession("toy-level-3", "x.level3.notes.json", "create");
     const first = (await servedOf(s)).body;
-    assert.equal(JSON.parse(first).source.level, 3, "drawn at the connector's level before the uninstall");
+    assert.equal(JSON.parse(first).spec, "cocheck.changes/2", "served from the frozen list before the uninstall");
     await writeFile(path.join(s.r.home, "connectors", "toy-level-3", "connector.mjs"), "process.exit(3);\n");
     assert.equal((await servedOf(s)).body, first);
   });
