@@ -117,8 +117,8 @@ describe("exit (c): the MCP-vendor toy draws on the page after a hook-path MCP c
     const view = await get(`/timeline/${task}/view/${encodeURIComponent(all[0]!.id)}`);
     assert.equal(view.status, 200, view.body);
     const p = await drawn(JSON.parse(view.body));
-    const t = p.details() + "\n" + p.byId("bodyview").textContent;
-    assert.ok(t.includes("Change list from toy-vendor"), t);
-    assert.ok(t.includes("1 changed") && t.includes("buy oat milk"), t);
+    const t = p.byId("chiprow").textContent;
+    assert.ok(t.includes("buy oat milk"), t);
+    assert.ok(!/Change list from|1 changed/.test(t + p.byId("bodyview").textContent), "the change is a chip, never a sentence");
   });
 });

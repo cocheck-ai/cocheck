@@ -90,7 +90,10 @@ describe("the page control", () => {
     const js = await readFile(new URL("../src/timeline/rail/assets/review.js", import.meta.url), "utf8");
     const prefs = js.slice(js.indexOf("/* two choices that belong to the viewer"), js.indexOf("/* The newest-first order: the rail"));
     assert.ok(prefs.includes("localStorage"), "the prefs block is where it sits");
-    assert.doesNotMatch(js.replace(prefs, ""), /localStorage|sessionStorage|indexedDB/);
+    // the person's own unsaved notes are kept for a reload of the tab, in the block between these two comments: it stores the two note boxes' words and spots, never page text
+    const drafts = js.slice(js.indexOf("/* A reload of the page keeps unsaved words too"), js.indexOf("/* a writing system that composes its characters"));
+    assert.ok(drafts.includes("sessionStorage") && !/bodyview|reveal|textContent/.test(drafts), "the drafts block");
+    assert.doesNotMatch(js.replace(prefs, "").replace(drafts, ""), /localStorage|sessionStorage|indexedDB/);
   });
   it("a refusal or a network failure says the text is not available and shows nothing", async () => {
     for (const reply of [{ ok: false }, null]) {

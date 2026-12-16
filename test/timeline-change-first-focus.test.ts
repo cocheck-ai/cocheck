@@ -114,15 +114,14 @@ const twoSided = [
 ];
 
 describe("change-first boxes", () => {
-  it("draws one box per change per side, padded 0.7% of the image width at the sides and a quarter of that above and below, with data-change and data-side, and no group outlines or leaders", async () => {
+  it("draws one box per change per side, exactly where the change is, with data-change and data-side, and no group outlines or leaders", async () => {
     const p = await boot(twoSided, { cards: [cardK1, cardK3] });
     assert.equal(p.bxs().length, 3);
     const b = p.side("k1", "before")[0]!;
     assert.equal(b.attrs["data-change"], "k1"); assert.equal(b.attrs["data-side"], "before"); assert.equal(b.attrs.tabindex, "0");
     assert.equal(b.parentNode, p.pagewrap("before"), "inside the page it marks, so it scrolls with it");
-    // x 100 on a 1000 px wide picture: pad 7 px; y 200 on 1400: a quarter of that, top (200-1.75)/1400
-    assert.equal(Number.parseFloat(b.style.left).toFixed(3), "9.300"); assert.equal(Number.parseFloat(b.style.width).toFixed(3), "31.400");
-    assert.equal(Number.parseFloat(b.style.top).toFixed(3), (100 * 198.25 / 1400).toFixed(3));
+    assert.equal(Number.parseFloat(b.style.left).toFixed(3), "10.000"); assert.equal(Number.parseFloat(b.style.width).toFixed(3), "30.000");
+    assert.equal(Number.parseFloat(b.style.top).toFixed(3), (100 * 200 / 1400).toFixed(3));
     assert.equal(p.pagewrap("before").children.filter((n) => n.has("hl")).length, 1, "the changed words are highlighted");
     const leaders = p.byId("svg").children.filter((n) => /\b(ld|grp|dot)\b/.test(n.className));
     assert.equal(leaders.length, 0, "no leader lines, dots or group outlines when changes are present");
@@ -154,7 +153,7 @@ describe("focus (hover or keyboard)", () => {
     assert.ok(p.stage.has("cfon"));
     assert.equal([...p.byId("pb").descendants(), ...p.byId("pa").descendants()].filter((n) => n.has("cf-frost")).length, 0, "no frost layer");
     const d = p.lineD(); assert.equal(d.length, 1);
-    assert.match(d[0]!, /^M60,30 L225,30 L225,\d+ L300,\d+$/, "from the before box's right edge to the after box's left edge, through the gutter");
+    assert.match(d[0]!, /^M60,30 L215,30 Q225,30 225,40 L225,\d+ Q225,\d+ 235,\d+ L300,\d+$/, "from the before box's right edge to the after box's left edge, through the gutter");
     p.leave(p.side("k1", "before")[0]!);
     assert.equal(p.comments().length, 0); assert.ok(!p.stage.has("cfon")); assert.ok(!p.side("k1", "before")[0]!.has("hv")); assert.equal(p.lineD().length, 0);
   });
@@ -234,14 +233,6 @@ describe("focus (hover or keyboard)", () => {
     assert.ok(cm.descendants().every((n) => ["span", "del", "ins", "#text", "div"].includes(n.tag)), cm.descendants().map((n) => n.tag).join(","));
     assert.match(cm.textContent, /<img src=y onerror=z>/);
   });
-  it("boxes draw in when a step is arrived at, and not on a redraw of the same step", async () => {
-    const p = await boot(twoSided, { cards: [cardK1] });
-    assert.ok(p.bxs().length === 3 && p.bxs().every((b) => b.has("cf-in")), "arriving draws in");
-    const first = p.bxs()[0];
-    (p.g as any).requestAnimationFrame = (f: () => void) => f(); (p.g as any).innerWidth = 1000; (p.listeners.resize ?? []).forEach((f) => f({})); await p.settle(); await p.settle(); await p.settle();
-    assert.notEqual(p.bxs()[0], first, "redrawn (crossing 1180 px redraws the step)");
-    assert.ok(p.bxs().every((b) => !b.has("cf-in")), "the same step drawn again does not draw in");
-  });
   it("the line is hidden while one end's box is scrolled out of its pane", async () => {
     const p = await boot(twoSided, { cards: [cardK1] }); p.lay();
     p.enter(p.side("k1", "before")[0]!);
@@ -311,8 +302,8 @@ describe("words list (no change loses its box and its comment silently)", () => 
 describe("Clean view and the Point tool (guarded case 5)", () => {
   it("Clean view hides the boxes, callout and line; going clean clears a focus", async () => {
     const css = await readFile(new URL("../src/timeline/rail/assets/review.css", import.meta.url), "utf8");
-    const rule = /body\.clean \.cm,[^{]*\{display:none\}/.exec(css)![0];
-    for (const sel of [".cm", ".hl", "svg.cf-line"]) assert.ok(rule.includes(`body.clean ${sel}`), sel);
+    const rule = /body\.clean :is\(([^)]*)\)\{display:none\}/.exec(css)![1]!;
+    for (const sel of [".cm", ".hl", "svg.cf-line", ".mksvg", ".mknums", ".mkfrost", ".mkline", ".mkchip"]) assert.ok(rule.split(",").includes(sel), sel);
     assert.match(css, /body\.clean \.notes,body\.clean \.leaders,body\.clean \.bx\{display:none\}/, "the boxes (.bx.cf too) hide with today's rule");
     const p = await boot(twoSided, { cards: [cardK1] }); p.lay();
     p.enter(p.side("k1", "before")[0]!);
@@ -323,7 +314,7 @@ describe("Clean view and the Point tool (guarded case 5)", () => {
   });
   it("while the Point tool is on a box and its comment take no pointer, nothing stays focused, and a drag over a box still posts the fractions of the page", async () => {
     const css = await readFile(new URL("../src/timeline/rail/assets/review.css", import.meta.url), "utf8");
-    assert.match(css, /body\.regon \.bx\.cf,body\.regon \.cm\{pointer-events:none\}/);
+    assert.match(css, /body\.regon \.bx\.cf,body\.regon \.cm,body\.regon \.num,body\.regon \.mkchip \*\{pointer-events:none\}/);
     const p = await boot(twoSided, { cards: [cardK1] }); p.lay();
     p.enter(p.side("k1", "before")[0]!);
     assert.equal(p.comments().length, 1);

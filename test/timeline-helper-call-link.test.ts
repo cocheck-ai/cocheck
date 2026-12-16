@@ -31,14 +31,14 @@ const states = [
 ];
 
 describe("file stops link to their call", () => {
-  it("a lone file stop on a helper's lane carries its call, whose line is the helper's words", () => {
+  it("a lone file stop on a helper's lane carries its call, whose line is its description, not the helper's words", () => {
     const m = model(ops, states);
     const files = m.stops.filter((s) => s.change);
     assert.equal(files.length, 3);
     assert.ok(files.every((s) => s.call !== undefined), JSON.stringify(files.map((s) => [s.id, s.lane, s.call])));
     const memo = files.filter((s) => (s.lane ?? "").startsWith("agent:"));
     assert.equal(memo.length, 2);
-    assert.deepEqual(memo.map((s) => s.call!.text), ["Writing the memo now.", "Fixing paragraph 14."]);
-    assert.equal(files.find((s) => s.lane === "claude")!.call!.text, "Saving the main file.");
+    assert.deepEqual(memo.map((s) => s.call!.text), ["h1", "h2"]);
+    assert.equal(files.find((s) => s.lane === "claude")!.call!.text, "m1");
   });
 });

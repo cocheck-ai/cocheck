@@ -146,7 +146,7 @@ describe("sticky notes in the bar", () => {
     assert.deepEqual(p.marks().map((m) => m.attrs["data-side"]), ["after"], "the deleted note's marker is gone");
     // send back: the page names no notes; the server carries the live ones
     p.byId("sendback").click(); await p.settle();
-    assert.deepEqual(p.calls.find((c) => c.url.includes("/review/sendback"))!.body, {});
+    assert.deepEqual(p.calls.find((c) => c.url.includes("/review/sendback"))!.body, { preview: true }, "the panel opens on a preview; Copy records it");
   });
 
   it("a note being typed survives a poll, with its spot and its open composer", async () => {

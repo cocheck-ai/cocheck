@@ -30,10 +30,12 @@ export function shortenRequest(text: string, max = 64): string {
 }
 
 /**
- * The name of a task's session: the host's own title for that exact session id, else the first request shortened, else "Session N".
+ * The name of a task's session: the name the person gave it, else the host's own title for that exact session id, else the first request shortened, else "Session N".
  * A reader that throws or finds nothing is the same as no reader.
  */
-export function sessionName(ledger: Ledger, taskId: number, roots: TitleRoots = {}): { name: string; from: "host" | "request" | "none" } {
+export function sessionName(ledger: Ledger, taskId: number, roots: TitleRoots = {}): { name: string; from: "person" | "host" | "request" | "none" } {
+  const given = ledger.givenName(taskId);
+  if (given !== undefined) return { name: given, from: "person" };
   const client = ledger.taskClient(taskId);
   const host = hostOfClient(client);
   const session = sessionOfClient(client);

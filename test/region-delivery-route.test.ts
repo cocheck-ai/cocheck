@@ -171,6 +171,23 @@ describe("a send-back names a delivery copy inside the task folder", { skip: !ma
     assert.deepEqual(readdirSync(away), []);
   });
 
+  it("opening the panel (preview) names the copy and writes nothing, in the task folder or the record; Copy's record makes it at that very path", async () => {
+    const s = await setup();
+    const { id, rid } = await pictureFail(s);
+    const preview = async () => { const r = await s.call("POST", `/timeline/${id}/review/sendback`, { json: { preview: true } }); assert.equal(r.status, 200, r.body.toString()); return JSON.parse(r.body.toString("utf8")) as { prompt: string; id?: number; marker?: string }; };
+    const first = await preview(), again = await preview();
+    assert.equal(first.id, undefined); assert.equal(first.marker, undefined);
+    const named = /, picture (\S+\.png)/.exec(first.prompt)![1]!;
+    assert.equal(path.dirname(named), path.join(s.outside, "a", ".cocheck", "regions"));
+    assert.equal(again.prompt, first.prompt, "opened again: the same text, the same path");
+    assert.ok(!existsSync(path.join(s.outside, "a", ".cocheck")), "nothing written in the task folder");
+    assert.equal(s.ledger.sendBacksForTask(id).length, 0, "no send-back recorded");
+    const rec = JSON.parse((await s.call("POST", `/timeline/${id}/review/sendback`, { json: {} })).body.toString("utf8")) as { prompt: string; id: number };
+    assert.equal(rec.prompt, first.prompt, "the record names what the person was shown");
+    assert.deepEqual(readFileSync(named), readFileSync(path.join(s.regionsDir(id), `${rid}.png`)));
+    assert.equal(s.ledger.sendBacksForTask(id).length, 1);
+  });
+
   it("a delivery copy that is gone is not named: the next prompt re-copies, and a refused home path stays the home path", async () => {
     const s = await setup();
     const { id } = await pictureFail(s);
@@ -178,5 +195,38 @@ describe("a send-back names a delivery copy inside the task folder", { skip: !ma
     await rm(first);
     const second = /, picture (\S+\.png)/.exec(await prompt(s, id))![1]!;
     assert.ok(existsSync(second));
+  });
+});
+
+describe("Undo on a moved step", () => {
+  it("a fail carried from the gone record's stop is put back with its spot, as Undo sends it", async () => {
+    const s = await setup();
+    const work = path.join(s.outside, "mv");
+    await mkdir(path.join(work, "sub"), { recursive: true });
+    const client = `claude-hook:${work}`, id = s.ledger.openTask(client), states = await ensureStoreDir(s.home, id), callId = `toolu_mv${id}`;
+    const f = (n: string) => path.join(work, n), b = text(7);
+    await writeSealed(path.join(states, sha(b)), b);
+    s.ledger.recordOp({ taskId: id, tool: "Bash", intent: "move", clientName: client, durationMs: 1, resultCode: "OK", args: { hookAdapter: 1, tool_use_id: callId, closedBy: "post", background: false, openedAt: 1000, closedAt: 2000, startSeq: 2, host: "claude", session_id: "sess", tool_name: "Bash", namedFiles: [f("sub/n.txt"), f("n.txt")], description: "move", narration: { source: "none", text: "none" } } });
+    s.ledger.recordOp({ taskId: id, tool: "hook", intent: "user prompt", clientName: client, durationMs: 1, resultCode: "OK", args: { hookAdapter: 1, hookEvent: "UserPromptSubmit", host: "claude", session_id: "sess", at: 900, earlier: 0, prompts: ["Move it."], requests: [{ seq: 1, at: 900, firstStep: null }] } });
+    const step = (seq: number, files: unknown[]) => s.ledger.recordStep({ taskId: id, client, seq, phase: "Post", callsOpen: [callId], credited: [callId], files } as never);
+    step(1, [{ filePath: f("sub/n.txt"), sha256: sha(b), prevSha256: null, size: b.length, kept: "whole", note: "" }]);
+    step(2, [{ filePath: f("sub/n.txt"), sha256: "", prevSha256: sha(b), size: 0, kept: "gone", note: "" }, { filePath: f("n.txt"), sha256: sha(b), prevSha256: null, size: b.length, kept: "whole", note: "" }]);
+    const model = JSON.parse((await s.call("GET", `/timeline/${id}/review/model`)).body.toString("utf8")) as { stops: Array<{ id: string; moved?: { fromStop: string }; change?: { key: string } }> };
+    const mv = model.stops.find((x) => x.moved !== undefined);
+    assert.ok(mv, JSON.stringify(model.stops.map((x) => x.id)));
+    const old = mv.moved!.fromStop;
+    // a fail with a spot stored on the gone record's stop id, as an earlier build recorded it
+    const rid = s.ledger.appendRegion({ taskId: id, changeKey: old.slice(4), side: "before", kind: "lines", sha: sha(b), page: null, rect: { from: 1, to: 1, lines: ["1: line one v7"] }, where: "lines 1 to 1", picture: false });
+    const vid = s.ledger.appendStopVerdict({ taskId: id, stopId: old, subject: "file:" + f("sub/n.txt"), fingerprint: "old", status: "failed", note: "wrong place", reviewer: "t" });
+    s.ledger.linkRegions([rid], { verdictId: vid });
+    const status = async () => (JSON.parse((await s.call("GET", `/timeline/${id}/review/status`)).body.toString("utf8")) as { stops: Record<string, { status: string; note: string; regions?: Array<{ id: number }> }> }).stops[mv.id]!;
+    const before = await status();
+    assert.equal(before.status, "failed"); assert.deepEqual(before.regions?.map((r) => r.id), [rid]);
+    // Pass, then Undo: the page posts the fail back with the spot ids it showed
+    assert.equal((await s.call("POST", `/timeline/${id}/review/verdict`, { json: { stop: mv.id, status: "passed", note: "" } })).status, 200);
+    const undo = await s.call("POST", `/timeline/${id}/review/verdict`, { json: { stop: mv.id, status: "failed", note: "wrong place", regions: [rid] } });
+    assert.equal(undo.status, 200, undo.body.toString());
+    const after = await status();
+    assert.equal(after.status, "failed"); assert.equal(after.note, "wrong place"); assert.equal(after.regions?.length, 1, "the spot is back, as a copy");
   });
 });

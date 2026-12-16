@@ -10,6 +10,7 @@ import { afterEach, describe, it } from "node:test";
 import { afterSnapshot } from "../src/connector/after-snapshot.ts";
 import { beforeSnapshot, createConnectorPool } from "../src/connector/before-snapshot.ts";
 import { checkChanges } from "../src/connector/changes-v1.ts";
+import { checkChangesV2 } from "../src/connector/changes-v2.ts";
 import { changesDirOf } from "../src/connector/frozen.ts";
 import { openLedger } from "../src/ledger.ts";
 import { startReviewServer } from "../src/review-server.ts";
@@ -61,22 +62,26 @@ async function rig(example: string) {
   return { home, capture };
 }
 
-describe("connector rows reach the page as the shared cocheck.changes/1 shape", () => {
-  it("level 1: the connector's change list is frozen and served with source by connector, level 1", async () => {
+/** The served document without what the core adds beside it (hover, sizes, text lines, split): the stored v2 document itself. */
+const stripServed = (d: Record<string, unknown>): Record<string, unknown> => { const { hover: _h, viewSizes: _s, viewText: _t, split: _x, ...doc } = d; return doc; };
+
+describe("connector rows reach the page as a change document v2 (a v1 answer converted on load)", () => {
+  it("a v1 level-1 answer: frozen as answered, served as v2 with source naming the connector, its change an open chip", async () => {
     const r = await rig("toy-level-1");
     const { task, view, doc } = await r.capture("edit");
-    assert.deepEqual(checkChanges(doc), []);
-    assert.deepEqual(doc.source, { by: "connector", name: "toy-level-1", level: 1 });
+    assert.deepEqual(checkChangesV2(stripServed(doc), { stored: true }), []);
+    assert.deepEqual(doc.source, { name: "toy-level-1" });
+    assert.deepEqual(doc.split.open, [{ change: 0, why: "unboxed" }]);
     assert.deepEqual(doc.changes.map((c: { mark: string; label: string; before: string; after: string }) => [c.mark, c.label, c.before, c.after]), [["changed", "Note n1", "buy milk", "buy oat milk"]]);
-    assert.equal((await sceneOfBody(view)).marks.length, 0, "level 1: cards only, no boxes");
+    assert.equal((await sceneOfBody(view)).marks.length, 0, "no pictures: chips only, no boxes");
     assert.equal(readdirSync(changesDirOf(r.home, task)).length, 1, "the document is frozen (one sealed list)");
   });
 
-  it("level 3: boxes reach the page, source by connector, level 3", async () => {
+  it("a v1 level-3 answer: boxes reach the page on the v2 views", async () => {
     const r = await rig("toy-level-3");
     const { view, doc } = await r.capture("create");
-    assert.deepEqual(checkChanges(doc), []);
-    assert.deepEqual(doc.source, { by: "connector", name: "toy-level-3", level: 3 });
+    assert.deepEqual(checkChangesV2(stripServed(doc), { stored: true }), []);
+    assert.deepEqual(doc.source, { name: "toy-level-3" });
     assert.equal(doc.changes[0].mark, "added");
     assert.equal(doc.changes[0].boxes.length, 1);
     const scene = await sceneOfBody(view);

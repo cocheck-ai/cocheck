@@ -10,11 +10,13 @@
  ],
  "page": [
   {
-   "bodyCards": [
-    "Slide 2 / Text 14at 6.9, 2.5 inat 7.87, 2.5 inShape moved"
-   ],
+   "bodyCards": [],
    "buttons": [],
    "cards": [],
+   "chips": [
+    "✎contentSlide 2 / Text 14at 6.9, 2.5 in → at 7.87, 2.5 in",
+    "Not compared"
+   ],
    "heading": "Changed deck.pptx",
    "index": 0,
    "panes": {

@@ -8,9 +8,9 @@ import { call, type CallOpts } from './fixtures/timeline.ts';
 // One call through the record reader, as the page sees it. Non-shell tools record no command: the intent is the tool name.
 const one = (id: string, o: CallOpts) => { const op = call(id, { at: 1, ...o, cmd: o.cmd ?? (o.tool && o.tool !== 'Bash' ? o.tool : 'cmd') }); return readRecord([op], []).calls.get(id)!; };
 
-test('a. the agent\'s own words win, first sentence only', () => {
+test('a. what the agent said is never the line: its short description on the call is', () => {
   const l = lineOf(one('c1', { desc: 'Run script', said: 'EXECUTE\n\nChecking the totals before I touch them. Then I will fix them.', cmd: 'python3 x.py' }));
-  assert.deepEqual([l.text, l.source], ['Checking the totals before I touch them.', 'words']);
+  assert.deepEqual([l.text, l.source], ['Run script', 'description']);
 });
 
 test('b. the agent\'s short description on a shell call (Claude-like)', () => {

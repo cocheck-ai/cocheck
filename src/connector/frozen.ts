@@ -1,9 +1,10 @@
 // What a capture freezes. A connector's change list (and a kept MCP call's input and response) is secret-scanned with the existing rules,
 // sealed in the task's store and named by the sha256 of the scrubbed bytes. Load reads these back and never asks a connector again.
-// Office pictures step 1: an `image` picture's PNG data URL is not scrubbed but checked as a PNG, cut to the chunks that draw it and lifted into `pictures/`;
-// the list keeps `cpic/<sha>`.
+// An `image` picture's PNG or JPEG data URL is not scrubbed but checked as what it says it is, cut to the parts that draw it (a PNG here, a JPEG in
+// jpeg.ts) and lifted into `pictures/`; the list keeps `cpic/<sha>`.
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
+import { drawingJpeg, jpegSize, MAX_PICTURE_SIDE } from "./jpeg.ts";
 import { isKeyMissing, readSealed, sha256Hex, writeSealed } from "../seal.ts";
 import { redactSecrets } from "../secret-scan.ts";
 
@@ -12,16 +13,15 @@ export const changesDirOf = (home: string, taskId: number): string => path.join(
 /** Where a task's kept MCP call values are sealed (`<call id, made filename-safe>.json`). Same lifetime as the change lists. */
 export const callsDirOf = (home: string, taskId: number): string => path.join(home, "tasks", String(taskId), "calls");
 
-/** Where a task's connector pictures are sealed (`<sha256 of the PNG bytes>`), lifted out of the frozen lists' `image` pictures. Same lifetime as the lists. */
+/** Where a task's connector pictures are sealed (`<sha256 of the kept PNG or JPEG bytes>`), lifted out of the frozen lists' `image` pictures. Same lifetime as the lists. */
 export const picturesDirOf = (home: string, taskId: number): string => path.join(home, "tasks", String(taskId), "pictures");
 
 /** The src a lifted picture is given in the frozen list: the review route `/timeline/<task>/cpic/<sha>` serves those bytes. Only freezing writes it. */
 export const CPIC_SRC = /^cpic\/([0-9a-f]{64})$/;
-/** The one image data URL CoCheck keeps: a base64 PNG. */
-const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/]*={0,2})$/;
+/** The two image data URLs CoCheck keeps: a base64 PNG or JPEG. */
+const PICTURE_DATA_URL = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]*={0,2})$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-/** Largest side of a kept picture, in pixels (a page at 2x is about 2000). */
-export const MAX_PICTURE_SIDE = 32_768;
+export { MAX_PICTURE_SIDE };
 
 /**
  * The size of a PNG, or undefined when the bytes are not one: the signature, an IHDR first chunk of 13 bytes with both sides in 1..MAX_PICTURE_SIDE,
@@ -66,13 +66,25 @@ export function drawingChunksOnly(bytes: Buffer): Buffer {
   return dropped ? Buffer.concat(parts) : bytes;
 }
 
+/** What a stored picture is served as, read from its own first bytes. */
+export const pictureType = (bytes: Buffer): "image/png" | "image/jpeg" => (bytes[0] === 0xff ? "image/jpeg" : "image/png");
+/** The size of a kept picture, PNG or JPEG, or undefined when the bytes are neither. */
+export const pictureSize = (bytes: Buffer): { width: number; height: number } | undefined => pngSize(bytes) ?? jpegSize(bytes);
+
+/** The bytes kept of a received picture, and its size, when it is what its address declares: only the parts that draw it. Anything else is undefined. */
+function keptPicture(declared: string, received: Buffer): { bytes: Buffer; width: number; height: number } | undefined {
+  if (declared === "jpeg") return drawingJpeg(received);
+  const size = pngSize(received);
+  return size === undefined ? undefined : { bytes: drawingChunksOnly(received), ...size };
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const nameOf = (p: Record<string, unknown>): string => (typeof p.id === "string" && p.id !== "" ? `"${p.id.slice(0, 80)}"` : "of the list");
 
 /**
- * Lifts each `image` picture's PNG data URL out of `answer` into the task's sealed picture store and gives the picture `src: cpic/<sha>` (and its
- * size from the PNG when the answer gave none). An image src that is a data URL but not a valid PNG, or a `cpic/` src the answer wrote itself, is
- * dropped with a caveat: never stored, never shown. Any other src is left as it was. Returns the new answer and, per picture index, the src it set.
+ * Lifts each `image` picture's PNG or JPEG data URL out of `answer` into the task's sealed picture store and gives the picture `src: cpic/<sha>` (and its
+ * size from the picture when the answer gave none). An image src that is a data URL but not a valid PNG or JPEG of the type it declares, or a `cpic/`
+ * src the answer wrote itself, is dropped with a caveat: never stored, never shown. Any other src is left as it was. Returns the new answer and, per picture index, the src it set.
  */
 async function liftPictures(home: string, taskId: number, answer: unknown): Promise<{ doc: unknown; lifted: Map<number, string> }> {
   const lifted = new Map<number, string>();
@@ -88,14 +100,13 @@ async function liftPictures(home: string, taskId: number, answer: unknown): Prom
       caveats.push(`Picture ${nameOf(raw)} named a CoCheck picture address itself, so it is not shown.`);
     } else if (/^data:/i.test(src)) {
       delete pic.src;
-      const m = PNG_DATA_URL.exec(src);
-      const received = m === null || m[1]!.length % 4 !== 0 ? undefined : Buffer.from(m[1]!, "base64");
-      const size = received === undefined ? undefined : pngSize(received);
-      // Only the chunks that draw it are kept (drawingChunksOnly): text chunks would bypass the redactor. The name is of the bytes kept.
-      const bytes = received === undefined || size === undefined ? undefined : drawingChunksOnly(received);
-      if (bytes === undefined || size === undefined) {
-        caveats.push(`Picture ${nameOf(raw)} was not a PNG, so it is not shown.`);
+      const m = PICTURE_DATA_URL.exec(src);
+      // Only the parts that draw it are kept: text in a picture would bypass the redactor. The name is of the bytes kept.
+      const kept = m === null || m[2]!.length % 4 !== 0 ? undefined : keptPicture(m[1]!, Buffer.from(m[2]!, "base64"));
+      if (kept === undefined) {
+        caveats.push(`Picture ${nameOf(raw)} was not a PNG or JPEG, so it is not shown.`);
       } else {
+        const { bytes } = kept;
         const sha256 = sha256Hex(bytes);
         const dir = picturesDirOf(home, taskId);
         await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -103,7 +114,7 @@ async function liftPictures(home: string, taskId: number, answer: unknown): Prom
         pic.src = `cpic/${sha256}`;
         lifted.set(i, pic.src as string);
         const sized = typeof raw.width === "number" && raw.width > 0 && typeof raw.height === "number" && raw.height > 0;
-        if (!sized) { pic.width = size.width; pic.height = size.height; }
+        if (!sized) { pic.width = kept.width; pic.height = kept.height; }
       }
     }
     pictures.push(pic);
@@ -130,7 +141,7 @@ export function scrubDeep(v: unknown, depth = 0): unknown {
 }
 
 /**
- * Lifts the answer's PNG pictures into `pictures/` (see liftPictures), scrubs the rest, seals it under `changes/` and returns its sha256 (of the
+ * Lifts the answer's PNG and JPEG pictures into `pictures/` (see liftPictures), scrubs the rest, seals it under `changes/` and returns its sha256 (of the
  * scrubbed canonical bytes). The lifted srcs are CoCheck's own addresses and are put back after the scrub, so the redactor never sees image data.
  */
 export async function freezeChanges(home: string, taskId: number, answer: unknown): Promise<{ sha256: string; bytes: Buffer }> {
@@ -155,7 +166,7 @@ export async function readFrozen(home: string, taskId: number, sha256: string): 
   return JSON.parse(bytes.toString("utf8"));
 }
 
-/** The sealed PNG of a lifted picture, or undefined when it is not there or its bytes no longer hash to the name or read as a PNG. A missing key throws. */
+/** The sealed bytes of a lifted picture, or undefined when it is not there or its bytes no longer hash to the name or read as a PNG or JPEG. A missing key throws. */
 export async function readPicture(home: string, taskId: number, sha256: string): Promise<Buffer | undefined> {
   if (!/^[0-9a-f]{64}$/.test(sha256)) return undefined;
   let bytes: Buffer;
@@ -165,7 +176,7 @@ export async function readPicture(home: string, taskId: number, sha256: string):
     if (isKeyMissing(error)) throw error;
     return undefined;
   }
-  return sha256Hex(bytes) === sha256 && pngSize(bytes) !== undefined ? bytes : undefined;
+  return sha256Hex(bytes) === sha256 && pictureSize(bytes) !== undefined ? bytes : undefined;
 }
 
 /** Deletes a task's frozen lists, lifted pictures and kept call values (the values expiry). */

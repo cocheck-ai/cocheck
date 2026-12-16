@@ -51,10 +51,13 @@ describe("the preferences route", () => {
     assert.deepEqual(r.body, { railOrder: "newest-first" });
     assert.deepEqual((await a.call("POST", url, { clean: true })).body, { railOrder: "newest-first", clean: true }, "a partial POST keeps what it did not name");
     assert.deepEqual((await a.call("POST", url, {})).body, { railOrder: "newest-first", clean: true });
+    assert.deepEqual((await a.call("POST", url, { sideBySide: true })).body, { railOrder: "newest-first", clean: true, sideBySide: true }, "the side by side setting is stored");
+    assert.equal((await a.call("POST", url, { sideBySide: "yes" })).status, 400, "and must be true or false");
+    await a.call("POST", url, { sideBySide: false });
     // a second review process on the same home, on its own port
     const b = await serve(home);
     assert.notEqual(b.port, a.port);
-    assert.deepEqual((await b.call("GET", `/timeline/${b.task}/review/preferences`)).body, { railOrder: "newest-first", clean: true });
+    assert.deepEqual((await b.call("GET", `/timeline/${b.task}/review/preferences`)).body, { railOrder: "newest-first", clean: true, sideBySide: false });
   });
 
   it("the file is owner-only, and keys this build does not know are kept through a write", async () => {

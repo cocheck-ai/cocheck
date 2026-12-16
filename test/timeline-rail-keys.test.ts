@@ -168,13 +168,26 @@ describe("nothing else turns Enter into a move to the next stop", () => {
     const enter = lines.filter((l) => /['"]Enter['"]/.test(l));
     // the review bar adds Cmd/Ctrl+Enter (save the open fail note, else the bar's sign-off or send-back) to the global handler; it needs a modifier, so a bare Enter still moves nothing.
     // Send-back choice: the send-back dialog's own keydown takes Enter (send) and Escape (cancel); it is on the dialog, not global, and stops the key there.
-    assert.equal(enter.length, 3);
-    assert.match(enter[0]!, /^\s*\$\('vnote'\)\.addEventListener\('keydown'/);
-    assert.match(enter[2]!, /^\s*if \(e\.key === 'Enter' && \(e\.metaKey \|\| e\.ctrlKey\)\)/);
-    assert.match(enter[1]!, /^\s*if \(e\.key === 'Enter' && !\(e\.target && e\.target\.id === 'sbdlgcancel'\)\) \{ e\.preventDefault\(\); sbDlgGo\(\); \}/);
+    // The stage takes Enter and Space on a marked place, to open its comment.
+    // A change box and a header chip take Enter (a chip also Space) on themselves: each stops the key there, and neither is global.
+    // The sticky note's own textarea has the fail note's keys: Enter saves, Escape closes.
+    // The session's name box takes Enter (save) and Escape (leave it) on itself.
+    assert.equal(enter.length, 8);
+    const own = enter.filter((l) => /^\s*node\.addEventListener\('keydown'/.test(l) || /^\s*n\.addEventListener\('keydown'/.test(l) || /^\s*npStage\.addEventListener\('keydown'/.test(l));
+    assert.equal(own.length, 3, "the marked place's, the box's and the header chip's own handlers (an open chip's is in marks.js)");
+    own.forEach((l) => assert.match(l, /e\.stopPropagation\(\)/, "and each stops the key on its element"));
+    const name = enter.filter((l) => /^\s*\$\('tasknamein'\)\.addEventListener\('keydown'/.test(l));
+    assert.equal(name.length, 1, "the name box's own handler");
+    const rest = enter.filter((l) => !own.includes(l) && !name.includes(l));
+    assert.match(rest[0]!, /^\s*\$\('nnote'\)\.addEventListener\('keydown'/);
+    assert.match(rest[1]!, /^\s*\$\('vnote'\)\.addEventListener\('keydown'/);
+    assert.match(rest[3]!, /^\s*if \(e\.key === 'Enter' && \(e\.metaKey \|\| e\.ctrlKey\)\)/);
+    assert.match(rest[2]!, /^\s*if \(e\.key === 'Enter' && !\(e\.target && e\.target\.id === 'sbdlgcancel'\)\) \{ e\.preventDefault\(\); sbDlgGo\(\); \}/);
     assert.match(js, /\$\('sbdlg'\)\.addEventListener\('keydown', function \(e\) \{\n\s*if \(e\.stopPropagation\) e\.stopPropagation\(\);/, "the dialog keeps its keys to itself");
     assert.doesNotMatch(js, /keypress|keyup|['"]submit['"]\s*,|onsubmit|keyCode/);
     assert.equal(lines.filter((l) => /^\s*addEventListener\('keydown'/.test(l)).length, 1, "one global key handler");
-    assert.equal((js.match(/addEventListener\('keydown'/g) ?? []).length, 3, "the global handler, the fail note's and the send-back dialog's");
+    // The send-back panel's own keydown takes Escape only (close; edited text is put away), and stops the key there.
+    assert.match(js, /\$\('sbout'\)\.addEventListener\('keydown', function \(e\) \{\n\s*if \(e\.key !== 'Escape' \|\| composing\(e\)\) return;\n\s*e\.preventDefault\(\); if \(e\.stopPropagation\) e\.stopPropagation\(\);/, "the send-back panel takes Escape alone and keeps it to itself");
+    assert.equal((js.match(/addEventListener\('keydown'/g) ?? []).length, 9, "the global handler, the name box's, the marked places', the fail note's, the sticky note's, the send-back dialog's, the send-back panel's, a box's, and a header chip's");
   });
 });

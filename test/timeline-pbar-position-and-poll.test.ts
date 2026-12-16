@@ -68,8 +68,10 @@ async function boot(script: Array<{ m: M; tag: string }>, hash: string, hold = f
   await settle();
   const key = async (k: string, extra: Record<string, unknown> = {}) => { handlers.keydown!({ key: k, target: { tagName: "BODY" }, preventDefault() {}, ...extra }); await settle(); };
   const poll = async (to: number) => { at = to; const t = timers.filter((x) => x.f.name === "poll").at(-1); assert.ok(t, "a poll is scheduled"); timers.splice(timers.indexOf(t), 1, { f: () => {}, ms: -1 }); t.f(); await settle(); };
+  /* the page holds a step's view back for 150 ms when steps follow each other fast; a step takes a verdict only once it is on screen */
+  const draw = async () => { for (const t of timers.filter((x) => x.ms === 150)) { timers.splice(timers.indexOf(t), 1); t.f(); } await settle(); };
   const text = (id: string) => byId(id).textContent;
-  return { key, poll, posted, text, byId, gate, ctx };
+  return { key, draw, poll, posted, text, byId, gate, ctx };
 }
 
 const A = change("c1", "a.txt", 1), B = change("c2", "b.txt", 3), C = change("c3", "c.txt", 5), X = change("cx", "x.txt", 7);
@@ -104,8 +106,8 @@ describe("the review bar", () => {
     assert.equal(p.posted.length, 1);
     assert.ok(ids.includes(p.posted[0]!.stop), "a change stop was judged");
     assert.notEqual(p.text("pbpos"), first, "the bar moved on");
-    await p.key("p");
-    await p.key("p");
+    await p.draw(); await p.key("p");
+    await p.draw(); await p.key("p");
     assert.deepEqual(new Set(p.posted.map((x) => x.stop)), new Set(ids), "three Ps judged three different stops");
   });
 

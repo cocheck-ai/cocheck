@@ -1,13 +1,12 @@
-// Pane zoom: Fit width / 100% / 200%. Guards against: 100% not meaning one picture pixel per CSS pixel, a zoom past the cap or below fit-width,
-// the box or scroll centre jumping on a zoom change, and Cmd/Ctrl +, - or 0 stealing the browser's zoom inside a text field.
+// Pane zoom: a slider with fit-width in its middle. Guards against: a slider that does not open at fit-width or cannot come back to it, a position that does not
+// read back as the zoom it set, plus or minus stepping past fit-width, and Cmd/Ctrl +, - or 0 stealing the browser's zoom inside a text field.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import vm from "node:vm";
 
 interface VTApi {
-  zoomTarget(mode: string, o: Record<string, number>): number; zoomMode(z: number, o: Record<string, number>): string | null;
-  zoomStep(z: number, dir: number, o: Record<string, number>): string | null; keepCentre(scroll: number, view: number, z0: number, z1: number): number;
+  zoomAt(pos: number): number; zoomPos(z: number): number; zoomStep(z: number, dir: number): number | null; zoomText(z: number): string;
   zoomShortcut(e: Record<string, unknown>): string | null;
 }
 async function vt(): Promise<VTApi> {
@@ -15,48 +14,30 @@ async function vt(): Promise<VTApi> {
   vm.runInContext(await readFile(new URL("../src/timeline/rail/assets/view-table.js", import.meta.url), "utf8"), ctx);
   return (ctx as unknown as { CoCheckViewTable: VTApi }).CoCheckViewTable;
 }
-const O = { fitW: 500, picW: 1500 };
 
 describe("pane zoom math", () => {
-  it("100% is one picture pixel per CSS pixel and 200% two, from the picture width", async () => {
+  it("the middle of the slider is fit-width, with a small catch around it; the ends are 40% and 600% of it", async () => {
     const VT = await vt();
-    assert.equal(VT.zoomTarget("fit", O), 1);
-    assert.equal(VT.zoomTarget("100", O), 3);
-    assert.equal(VT.zoomTarget("200", O), 6);
+    for (const p of [0, 3, -4]) assert.equal(VT.zoomAt(p), 1, String(p));
+    assert.equal(VT.zoomAt(-100), 0.4); assert.equal(VT.zoomAt(100), 6);
+    assert.equal(VT.zoomAt(500), 6, "past the end"); assert.equal(VT.zoomAt(Number.NaN), 1);
+    assert.ok(VT.zoomAt(5) > 1 && VT.zoomAt(-5) < 1);
   });
-  it("never below fit-width (a picture narrower than the pane) and never past the cap; bad input is fit-width", async () => {
+  it("a position reads back as itself, and every step to the right is larger", async () => {
     const VT = await vt();
-    assert.equal(VT.zoomTarget("100", { fitW: 800, picW: 400 }), 1);
-    assert.equal(VT.zoomTarget("200", { fitW: 800, picW: 400 }), 1);
-    assert.equal(VT.zoomTarget("200", { fitW: 100, picW: 60000 }), 16);
-    assert.equal(VT.zoomTarget("100", { fitW: 0, picW: 1500 }), 1);
-    assert.equal(VT.zoomTarget("100", { fitW: 500, picW: 0 }), 1);
+    for (let p = -100; p <= 100; p += 5) assert.ok(Math.abs(VT.zoomPos(VT.zoomAt(p)) - p) <= 1, `${p}: ${VT.zoomPos(VT.zoomAt(p))}`);
+    for (let p = -100; p < 100; p += 10) assert.ok(VT.zoomAt(p + 10) > VT.zoomAt(p), String(p));
+    assert.equal(VT.zoomPos(12), 100, "a zoom past the slider's end rests at the end");
   });
-  it("the selected choice is the one that matches; an automatic open-on-box zoom matches none", async () => {
+  it("plus and minus stop at fit-width on the way past it, and end at the ends", async () => {
     const VT = await vt();
-    assert.equal(VT.zoomMode(1, O), "fit");
-    assert.equal(VT.zoomMode(3, O), "100");
-    assert.equal(VT.zoomMode(6, O), "200");
-    assert.equal(VT.zoomMode(1.8, O), null);
+    assert.equal(VT.zoomStep(VT.zoomAt(12), -1), 1); assert.equal(VT.zoomStep(VT.zoomAt(-12), 1), 1);
+    assert.ok(VT.zoomStep(1, 1)! > 1 && VT.zoomStep(1, -1)! < 1);
+    assert.equal(VT.zoomStep(6, 1), null); assert.equal(VT.zoomStep(0.4, -1), null);
   });
-  it("steps through the choices from any zoom, skipping a choice equal to the current one", async () => {
+  it("reads Fit at fit-width, else a percent of it", async () => {
     const VT = await vt();
-    assert.equal(VT.zoomStep(1, 1, O), "100");
-    assert.equal(VT.zoomStep(3, 1, O), "200");
-    assert.equal(VT.zoomStep(6, 1, O), null);
-    assert.equal(VT.zoomStep(1.8, 1, O), "100", "from an automatic zoom, plus goes to the next larger choice");
-    assert.equal(VT.zoomStep(1.8, -1, O), "fit");
-    assert.equal(VT.zoomStep(1, -1, O), null);
-    assert.equal(VT.zoomStep(1, 1, { fitW: 800, picW: 400 }), null, "a small picture has nothing larger to step to");
-  });
-  it("keeps the middle of the view on the same picture point", async () => {
-    const VT = await vt();
-    // view 400 wide scrolled to 100: the middle is at picture x 300 (at z=1); at z=3 that point is at 900, so scroll 700
-    assert.equal(VT.keepCentre(100, 400, 1, 3), 700);
-    assert.equal(VT.keepCentre(0, 400, 1, 3), 400);
-    assert.equal(VT.keepCentre(700, 400, 3, 1), 100);
-    assert.equal(VT.keepCentre(0, 400, 3, 1), 0, "never negative");
-    assert.equal(VT.keepCentre(50, 400, 0, 2), 50);
+    assert.deepEqual([1, 1.5, 0.4].map((z) => VT.zoomText(z)), ["Fit", "150%", "40%"]);
   });
 });
 

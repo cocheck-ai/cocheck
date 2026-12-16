@@ -204,7 +204,7 @@ describe("the review routes", () => {
     assert.ok(!/script-src[^;]*unsafe/.test(csp), csp);
     assert.ok(!/https?:\/\//.test(res.body), "external reference");
     for (const m of res.body.matchAll(/<script\b([^>]*)>([^<]*)<\/script>/g)) {
-      assert.match(m[1]!, /\ssrc="\/timeline-assets\/(review|view-table|files-view)\.js"/);
+      assert.match(m[1]!, /\ssrc="\/timeline-assets\/(review|view-table|files-view|marks)\.js"/);
       assert.equal(m[2], "", "inline script");
     }
     assert.ok(!/\son[a-z]+=/.test(res.body), "inline handler");

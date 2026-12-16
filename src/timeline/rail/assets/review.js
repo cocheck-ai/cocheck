@@ -44,7 +44,7 @@
   (function () { var h = document.getElementById('homelink'); if (h) h.setAttribute('href', withToken('/')); })();
 
   /* TOP is the room above the first row for the origin marker; the origin is not a row and not a step */
-  var M = null, STOPS = [], ACTORS = [], N = 0, TOP = 22;
+  var M = null, STOPS = [], ACTORS = [], N = 0, TOP = 28;
   /* two choices that belong to the viewer, not to the run: the colour theme and whether the rail shows the commands that changed no file. Both live in
      localStorage (every access wrapped: a browser that refuses storage still gets the defaults), and neither goes to the review process. */
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -72,7 +72,7 @@
   function loadPrefs() {
     try {
       return fetch(prefsUrl(), { headers: { accept: 'application/json' } }).then(function (r) { return r && r.ok ? r.json() : {}; })
-        .then(function (p) { if (p && typeof p === 'object') { PREFS = p; var want = p.railOrder === 'newest-first'; if (want !== NEWEST) setOrder(want, true); applySeen(); } }).catch(function () {});
+        .then(function (p) { if (p && typeof p === 'object') { PREFS = p; var want = p.railOrder === 'newest-first'; if (want !== NEWEST) setOrder(want, true); if ((p.sideBySide === true) !== SBS) setSBS(p.sideBySide === true, true); applySeen(); } }).catch(function () {});
     } catch (e) { return Promise.resolve(); }
   }
   function savePrefs(patch) {
@@ -128,7 +128,7 @@
   }
   function sy(y) { return NEWEST ? HTOT - y : y; }
   /* Every row type has its own slot in the column and its own height; nothing is drawn between two rows or on top of one */
-  var H = { step: 28, hdr: 28, quiet: 22, mark: 24, req: 36 };
+  var H = { step: 28, hdr: 28, quiet: 28, mark: 28, req: 28 }; /* one height, so the nodes sit evenly on the line */
   var cur = 0, hidden = new Set(), instant = true, seq = 0, VIS = [], POS = {};
   var viewCache = {};
   /* The passes of the review from the status route: markers (send-backs, submissions), a tag per stop after a marker, and the forward links of failed stops */
@@ -611,7 +611,8 @@
       if (s.request) {
         /* a request is something the person did: a hollow node on the lane it led (the main lane when it names none), so the rail shows a stop there */
         mark = el('span', { class: 'mark rqm', 'aria-hidden': 'true' }); mark.style.left = (a ? cx(a) : laneX(null)) + 'px';
-      } else if (!s.hdr || !open) {
+      } else {
+        /* an open group's header keeps its node, so the line has no hole */
         mark = el('span', { class: 'mark' + (s.hdr ? ' hring' : s.runs ? ' fail' : '') });
         mark.style.left = (a ? cx(a) : originX) + 'px'; mark.style.setProperty('--c', a ? a.color : 'var(--ink-3)');
       }
@@ -678,7 +679,7 @@
   function paintCallsLine() { var p = $('h2'); p.textContent = ''; p.hidden = true; }
   /* One call's row: what it did, and its command behind "Show command", closed by default. The text is only what the command route answers (scrubbed there), never a field of the model.
      Used by the "N calls, no change" view and under a file step's heading. `more` (optional) opens and closes with the command. */
-  function callRow(c, more) {
+  function callRow(c, more, bare) {
     var st = cmd[c.id] || (cmd[c.id] = { open: false, text: null, ok: false, busy: false });
     /* While the command is fetched its block is the loading widget; the answer goes to the block on screen now (st.node), even after a redraw */
     var code = st.node = el('code', {}, st.busy ? loading('Loading the command') : st.text != null ? st.text : ''), pre = el('pre', { class: 'codeblock' }, code); pre.hidden = !st.open;
@@ -697,7 +698,7 @@
       }
     });
     if (c.noCommand) return el('div', { class: 'qc' }, el('div', { class: 'what' }, c.text));
-    return el('div', { class: 'qc' }, el('div', { class: 'what' }, c.text), b, pre, more);
+    return el('div', { class: 'qc' }, bare ? null : el('div', { class: 'what' }, c.text), b, pre, more);
   }
   function renderCalls() {
     var n = QV.calls.length, a = QV.lane ? actorOf(QV.lane) : null, box = $('bodyview');
@@ -785,7 +786,9 @@
       });
       wrap.append(el('div', { class: 'textscroll' }, tt));
     } else if (d.kind === 'picture') {
-      var pw = el('div', d.page ? { class: 'pagewrap', 'data-page': d.page } : { class: 'pagewrap' }, el('img', lazyPics ? { src: previewUrl(d.sha, d.page, d.cpic), alt: d.label, width: d.width, height: d.height, loading: 'lazy' } : { src: previewUrl(d.sha, d.page, d.cpic), alt: d.label, width: d.width, height: d.height }));
+      var pwAttrs = d.page ? { class: 'pagewrap', 'data-page': d.page } : { class: 'pagewrap' };
+      if (d.cpic) pwAttrs['data-cpic'] = d.sha;
+      var pw = el('div', pwAttrs, el('img', lazyPics ? { src: previewUrl(d.sha, d.page, d.cpic), alt: d.label, width: d.width, height: d.height, loading: 'lazy' } : { src: previewUrl(d.sha, d.page, d.cpic), alt: d.label, width: d.width, height: d.height }));
       d.rects.forEach(function (r) {
         var bx = el('div', { class: 'bx' });
         bx.style.left = r.left + '%'; bx.style.top = r.top + '%'; bx.style.width = r.width + '%'; bx.style.height = r.height + '%';
@@ -861,13 +864,13 @@
       /* the chosen tab is always reachable on both panes, however many sheets the strip holds */
       if (st.tabs[k].scrollIntoView) st.tabs[k].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
-    if (!quiet) layout(curItems);
+    panCursor(); if (!quiet) layout(curItems);
   }
   function stepSheet(delta, focus) {
     var plan = curPlan; if (!plan || plan.keys.length < 2) return false;
     var i = plan.keys.indexOf(plan.sel) + delta;
     if (i < 0 || i >= plan.keys.length) return true;
-    selectSheet(plan, plan.keys[i], focus); return true;
+    dropFocus(); selectSheet(plan, plan.keys[i], focus); return true;
   }
   var curPlan = null;
   function fillSide(side, view, boxes, plan, gone) {
@@ -879,9 +882,11 @@
     if (gone === side) return found;
     var panes = view[side];
     /* A picture still being drawn is the loading widget; waitForPicture draws the finished view, or words when it stops asking */
-    if (view.pending && !panes.length) { vw.append(el('div', { class: 'loadpane' }, loading(side === 'before' ? 'Drawing the before picture' : 'Drawing the after picture'))); return found; }
+    if (view.pending && !panes.length) { vw.append(el('div', { class: 'loadpane' }, loading(view.v2 ? '' : side === 'before' ? 'Drawing the before picture' : 'Drawing the after picture'))); return found; }
     /* a spreadsheet that gained sheets has none on its before side while the file existed, so that side never says the file was not there (in words, no tabs) */
     if (!panes.length && view.kind === 'grid' && view[side === 'after' ? 'before' : 'after'].length) { vw.append(el('div', { class: 'empty' }, side === 'before' ? 'This sheet did not exist yet.' : 'This sheet is gone now.')); return found; }
+    /* a v2 view side with no picture is hatched, no words */
+    if (!panes.length && view.v2) { vw.append(el('div', { class: 'vw' }, el('div', { class: 'empty hatch', 'aria-hidden': 'true' }))); return found; }
     if (!panes.length) { 
       /* "no picture" is only for a rendering that failed, and it says why */
       var officeOff = view.kind === 'card' && view.caveats && view.caveats[0] === 'Office pictures not available yet';
@@ -896,15 +901,16 @@
     tabs.setAttribute('role', 'tablist');
     plan.keys.forEach(function (k) {
       var idx = -1; panes.forEach(function (p, i) { if (paneKey(p) === k && idx < 0) idx = i; });
-      var node, label = idx >= 0 ? plan.sideTitle[side][k] : absentTitle(side, k);
+      var node, label = idx >= 0 ? plan.sideTitle[side][k] : view.v2 ? plan.title[k] : absentTitle(side, k);
       if (idx >= 0) {
         node = drawn[idx].node;
         drawn[idx].anchors.forEach(function (a, bi) { if (a && !found[bi]) found[bi] = a; });
       } else {
-        node = el('div', { class: 'vw' }, el('div', { class: 'empty' }, side === 'before' ? 'This page did not exist yet.' : 'This page is gone now.'));
+        /* a v2 view with no picture on this side: the side is hatched, no words */
+        node = view.v2 ? el('div', { class: 'vw' }, el('div', { class: 'empty hatch', 'aria-hidden': 'true' })) : el('div', { class: 'vw' }, el('div', { class: 'empty' }, side === 'before' ? 'This page did not exist yet.' : 'This page is gone now.'));
       }
       var t = el('button', { type: 'button', class: 'tab', role: 'tab', 'data-sheet': k, 'aria-label': label + (plan.changed[k] ? ', changed' : '') }, tabText(idx >= 0 ? panes[idx] : null, label, panes.length));
-      t.addEventListener('click', function () { selectSheet(plan, k, side); });
+      t.addEventListener('click', function () { if (plan.sel !== k) dropFocus(); selectSheet(plan, k, side); });
       st.tabs[k] = t; st.wraps[k] = node; tabs.append(t); vw.append(node);
     });
     return found;
@@ -996,6 +1002,20 @@
   }
   function failureText(e) { return e && e.plain ? e.message : 'The answer could not be read.'; }
   /* The person's verdict on each stop. REV maps a stop id to {status, note, stale, history}; the server holds the truth, this only draws it. */
+  /* One line under the header for what keeps the page from being current: CoCheck out of reach for the agent's work (lost) or for the verdicts (status).
+     The first that holds is shown; Try again shows when it has a way to try again. */
+  var TROUBLE = {}, TROUBLE_ORDER = ['lost', 'status'];
+  function shownTrouble() { for (var i = 0; i < TROUBLE_ORDER.length; i++) if (TROUBLE[TROUBLE_ORDER[i]]) return TROUBLE[TROUBLE_ORDER[i]]; return null; }
+  function setTrouble(key, text, retry) {
+    if (text) TROUBLE[key] = { text: text, retry: retry || null }; else delete TROUBLE[key];
+    var box = $('trouble'), t = shownTrouble(); if (!box) return;
+    box.hidden = !t; $('troubletext').textContent = t ? t.text : ''; $('troubleretry').hidden = !(t && t.retry);
+  }
+  $('troubleretry').addEventListener('click', function () { var t = shownTrouble(); if (t && t.retry) t.retry(); });
+  /* REVDOWN: the last read of the verdicts failed. What was read stays on show; Pass, Fail, Note, Send back and Sign off stay where they are, off, until a read succeeds.
+     writing counts this tab's own saves in flight and writeGen moves at each start and end, so a read that crossed one of them is never laid over it. */
+  var REVDOWN = false, writing = 0, writeGen = 0;
+  function wrote(p) { writing++; writeGen++; return p.then(function (x) { writing--; writeGen++; return x; }, function (e) { writing--; writeGen++; throw e; }); }
   var REV = {}, REVOK = false, STATUS_TEXT = { not_reviewed: 'Not reviewed', passed: 'Passed', failed: 'Failed' };
   function revOf(s) { return (s && REV[s.id]) || { status: 'not_reviewed', note: '', stale: false, history: [] }; }
   /* Only a change and a call header take a verdict. A header's state is its files': it has no verdict row of its own. */
@@ -1016,7 +1036,8 @@
       var st = STOPS[+r.getAttribute('data-i')]; if (!st) return;
       var v = stateOf(st); r.setAttribute('data-status', reviewable(st) ? v : 'none');
       var tg = tagOf(st);
-      r.setAttribute('aria-label', railTip(st).replace(/\.\s*$/, '') + '.' + (reviewable(st) ? ' ' + STATUS_TEXT[v] + '.' : '') + (tg ? ' ' + tg.text + '.' : ''));
+      var dr = !!DRAFTS[st.id]; r.setAttribute('data-draft', String(dr));
+      r.setAttribute('aria-label', railTip(st).replace(/\.\s*$/, '') + '.' + (reviewable(st) ? ' ' + STATUS_TEXT[v] + '.' : '') + (dr ? ' Unsaved note.' : '') + (tg ? ' ' + tg.text + '.' : ''));
     });
   }
   /* A part that leaves fades out first (about 140 ms, the .leaving animation), unless reduced motion is asked for. Showing it again
@@ -1044,6 +1065,60 @@
   function hideNow(n) { stopLeave(n); n.hidden = true; }
   function pressed(id) { return $(id).getAttribute('aria-pressed') === 'true'; }
   var failFor = null, failRegs = [], noteRegs = [];
+  /* What a person typed is never thrown away: a fail note left unsaved (another step, Escape) is kept with its step, words and spots, until it is saved or emptied.
+     `open` says the box was open when the step was left, so it comes back open. The same for the sticky note, by note id (0 is a new one). */
+  var DRAFTS = {}, NDRAFTS = {};
+  /* the change a fail note is about: the one in focus when the note was opened, by its number. The cross takes it off; with nothing in focus a note is about the whole step.
+     Saved, the note leads with the change's name and carries its place as a spot, so the agent is told what the number meant */
+  var failAbout = null, failSaving = false;
+  function aboutNow() {
+    var it = CF.pinId !== null ? CF.items[CF.pinId] : null, st = STOPS[cur]; if (!it || !it.info || !st || !st.change) return null;
+    var f = it.info, b = it.at.filter(function (a) { return !a.named; }), at = b.filter(function (a) { return a.node.getAttribute('data-side') === 'after'; })[0] || b[0], body = null;
+    if (at) {
+      var w = at.node.parentNode, im = w.children[0], W = Number(im.getAttribute('width')), H = Number(im.getAttribute('height')), pg = w.getAttribute('data-page'), x = at.r.x / W, y = at.r.y / H;
+      body = { change: st.change.key, side: at.node.getAttribute('data-side'), kind: 'picture', page: pg ? Number(pg) : null, rect: [x, y, Math.min(at.r.w / W, 1 - x), Math.min(at.r.h / H, 1 - y)] };
+      if (w.getAttribute('data-cpic')) body.cpic = w.getAttribute('data-cpic');
+    }
+    return { no: f.no, gone: f.gone, name: f.name, place: f.place, body: body };
+  }
+  function aboutLead(a) { return a.name + (a.place ? ' (' + a.place + ')' : '') + ': '; }
+  /* What is in the open box goes back to its step. Nothing is kept for an empty box, or for a saved note whose words were not touched. */
+  var failWas = '';
+  function boxDraft(open) { var text = $('vnote').value || ''; return (text.trim() === '' || text === failWas) && !(failRegs.drawn || failRegs.pending) ? null : { note: text, regs: failRegs, open: open, about: failAbout, was: failWas }; }
+  function stashFail(open) {
+    var id = failFor; if (!id) return;
+    var d = boxDraft(open); if (d) DRAFTS[id] = d; else delete DRAFTS[id];
+    failFor = null; failRegs = []; failAbout = null; failWas = '';
+    paintRowStatus(); keepDrafts();
+  }
+  /* the box takes a draft over: from then on the box holds the words, and only leaving it puts them back */
+  function takeDraft(id, d) { delete DRAFTS[id]; failFor = id; failRegs = d.regs; failAbout = d.about || null; failWas = d.was || ''; $('vnote').value = d.note; showSoft($('pcomp')); paintChips(); }
+  function openDraft() {
+    var t = verdictStop(), d = t ? DRAFTS[t.id] : null;
+    if (!d || !d.open || !REVOK || failFor || (noteFor !== null && !$('ncomp').hidden)) return;
+    takeDraft(t.id, d);
+  }
+  /* A reload of the page keeps unsaved words too: they sit in this tab's own storage, under the task, until the note is saved or the tab is closed */
+  var DKEY = 'cocheck-drafts-' + task, draftsRead = false;
+  function tabStore() { try { return window.sessionStorage || null; } catch (e) { return null; } }
+  function keepDrafts() {
+    var st = tabStore(); if (!st || !draftsRead) return;
+    var plain = function (d) { return { note: d.note, text: d.text, open: d.open === true, about: d.about || null, was: d.was || '', regs: d.regs.map(function (r) { return { id: r.id, where: r.where, picture: r.picture }; }) }; }, out = { f: {}, n: {} };
+    Object.keys(DRAFTS).forEach(function (k) { out.f[k] = plain(DRAFTS[k]); }); Object.keys(NDRAFTS).forEach(function (k) { out.n[k] = plain(NDRAFTS[k]); });
+    var b = failFor ? boxDraft(true) : null, n = noteFor !== null ? noteDraft() : null; if (b) out.f[failFor] = plain(b); if (n) out.n[noteFor] = plain(n);
+    try { if (Object.keys(out.f).length || Object.keys(out.n).length) st.setItem(DKEY, JSON.stringify(out)); else st.removeItem(DKEY); } catch (e) {}
+  }
+  function readDrafts() {
+    if (draftsRead) return; draftsRead = true;
+    var st = tabStore(), j = null; try { j = st ? JSON.parse(st.getItem(DKEY) || 'null') : null; } catch (e) {} if (!j || typeof j !== 'object') return;
+    var str = function (v) { return typeof v === 'string' ? v : ''; }, regs = function (l) { var o = (Array.isArray(l) ? l : []).filter(function (r) { return r && typeof r.id === 'number'; }).map(function (r) { return { id: r.id, where: str(r.where), picture: r.picture === true }; }); if (o.length) o.drawn = true; return o; };
+    Object.keys(j.f || {}).forEach(function (k) { var d = j.f[k]; if (d && typeof d.note === 'string') DRAFTS[k] = { note: d.note, regs: regs(d.regs), open: d.open === true, about: d.about && typeof d.about.name === 'string' ? d.about : null, was: str(d.was) }; });
+    Object.keys(j.n || {}).forEach(function (k) { var d = j.n[k]; if (d && typeof d.text === 'string') NDRAFTS[k] = { text: d.text, regs: regs(d.regs) }; });
+  }
+  ['vnote', 'nnote'].forEach(function (id) { $(id).addEventListener('input', keepDrafts); });
+  /* a writing system that composes its characters (Japanese, Chinese): its own Enter and Escape are never the box's. One browser ends the composing just before it sends that key */
+  var composedAt = -1e9; ['vnote', 'nnote'].forEach(function (id) { $(id).addEventListener('compositionend', function () { composedAt = Date.now(); }); });
+  function composing(e) { return e.isComposing === true || Date.now() - composedAt < 60; }
   /* a history row's time in the page's own style (files-view: "4:54 PM"); the date only when it is not today */
   function histTime(ts) {
     var d = new Date(ts); if (isNaN(d.getTime())) return '';
@@ -1054,7 +1129,7 @@
   function paintVerdictBody() {
     var stop = STOPS[cur], on = !QV && REVOK && reviewable(stop);
     /* a live refresh repaints the verdict on the step the person is failing: the open note and what they typed stay */
-    if (!(failFor && stop && failFor === stop.id && !$('pcomp').hidden)) { failFor = null; failRegs = []; paintChips(); hideNow($('pcomp')); $('vnote').value = ''; }
+    if (!(failFor && stop && failFor === stop.id && !$('pcomp').hidden)) { stashFail(true); paintChips(); hideNow($('pcomp')); $('vnote').value = ''; openDraft(); }
     $('vstat').hidden = true; $('vstat').textContent = '';
     var list = $('vhistlist'); list.textContent = ''; $('vhist').hidden = true;
     if (!on) return;
@@ -1087,8 +1162,8 @@
   function postVerdict(id, status, note, regions) {
     var body = { stop: id, status: status, note: note || '' };
     if (regions && regions.length) body.regions = regions;
-    return fetch(withToken('/timeline/' + task + '/review/verdict'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : 'The verdict was not saved.'); return j; }); })
+    return wrote(fetch(withToken('/timeline/' + task + '/review/verdict'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : 'The verdict was not saved.'); return j; }); }))
       .then(function (j) { REV[id] = j.state; noteFailed(j); return j; });
   }
   /* One verdict at a time, in rail order, so the last answer carries the summary of every write before it */
@@ -1096,10 +1171,15 @@
   /* A verdict on the step on show. On a call header it covers every file under it with no verdict of its own (a file's own verdict wins);
      clearing a header clears the files it shows as passed or failed. P moves on to the next step that needs a verdict; the Pass button stays on the step (passClick). */
   var LAST = null, toastTimer = null;
-  function setVerdict(status, note, advance) {
+  function setVerdict(status, note, advance, sent) {
     var stop = STOPS[cur], sid = stop && stop.id; $('vmsg').textContent = '';
     /* the one gate every verdict input passes: only the step on show is ever judged (verdictStop), whichever button or key asked */
     if (!REVOK || !reviewable(stop) || verdictStop() !== stop) return;
+    /* the verdicts cannot be read: nothing is saved over what CoCheck may hold, and an open note stays as it is */
+    if (REVDOWN) { $('vmsg').textContent = DOWN_SAY; paintPbar(); return; }
+    if (status === 'failed' && !sent) sent = { text: note, about: null, regs: failRegs, ids: failRegs.map(function (r) { return r.id; }) };
+    /* nothing is judged unseen: while the step on show is still loading a verdict is not taken, and the bar says so */
+    if (status !== 'not_reviewed' && shownStop !== sid) { $('vmsg').textContent = LOADING_SAY; paintPbar(); return; }
     /* A poll can insert steps while a verdict is in flight, so the step is followed by id, never by the index it had */
     function here() { return !!STOPS[cur] && STOPS[cur].id === sid; }
     /* On a header: Pass takes the files with no verdict, Fail takes every file not already failed (it overrides a pass, never a file's own fail), clearing takes every file with a verdict */
@@ -1110,16 +1190,26 @@
       paintPbar();
       return;
     }
-    var prev = targets.map(function (s) { var v = revOf(s); return { id: s.id, status: v.status, note: v.note }; });
-    var regions = status === 'failed' && !stop.hdr ? failRegs.map(function (r) { return r.id; }) : [], draft = status === 'failed' && !stop.hdr ? { note: note, regs: failRegs.slice() } : null;
+    /* what Undo puts back: the status and the note, and a failed step's spots with them (the server links a spot already on this step again as a copy) */
+    var prev = targets.map(function (s) { var v = revOf(s); return { id: s.id, status: v.status, note: v.note, regions: v.status === 'failed' && Array.isArray(v.regions) ? v.regions.map(function (r) { return r.id; }) : [] }; });
+    var regions = sent && !stop.hdr ? sent.ids : [], draft = sent && !stop.hdr ? { note: sent.text, about: sent.about, regs: sent.regs.slice() } : null;
+    if (status === 'failed') failSaving = true;
     postAll(targets.map(function (s) { return { id: s.id, status: status, note: note, regions: regions }; })).then(function () {
-      if (status === 'failed' && failFor === stop.id) { failRegs = []; failFor = null; hideNow($('pcomp')); paintChips(); paintTool(); }
+      if (status === 'failed') {
+        failSaving = false;
+        /* saved: the draft ends, in the box or with its step. Words typed while it was being saved stay, and the next save takes the whole note */
+        if (failFor === sid) {
+          if ($('vnote').value.trim() === sent.text) { failRegs = []; failFor = null; failAbout = null; failWas = ''; $('vnote').value = ''; hideNow($('pcomp')); paintChips(); paintTool(); }
+          else { failRegs.drawn = true; }
+        } else { var dk = DRAFTS[sid]; if (dk && dk.note.trim() === sent.text) delete DRAFTS[sid]; }
+        keepDrafts();
+      }
       LAST = { step: stop.id, prev: prev, draft: draft };
       var name = stop.hdr ? 'the ' + targets.length + (targets.length === 1 ? ' file' : ' files') + ' under “' + stop.label + '”' : stop.label;
       toast((status === 'passed' ? 'Passed ' : status === 'failed' ? 'Failed ' : 'Cleared the verdict on ') + name + '.');
-      paintRows(); repaintList();
+      paintRows(); paintTicks();
       if (advance && status === 'passed' && here()) moveOn(stopIndex(sid)); else if (here()) paintVerdict(); else paintPbar();
-    }).catch(function (e) { $('vmsg').textContent = (e && e.message) || 'The verdict was not saved.'; paintRows(); if (here() && status !== 'failed') paintVerdict(); else paintPbar(); });
+    }).catch(function (e) { if (status === 'failed') failSaving = false; $('vmsg').textContent = (e && e.message) || 'The verdict was not saved.'; paintRows(); paintTicks(); if (here() && status !== 'failed') paintVerdict(); else paintPbar(); });
   }
   /* On to the next step that needs a verdict. The Timeline walks its shown rows first; either view then falls back to the next unjudged change after this one, wrapping to the first (the bar's count), and opens the header over it. */
   function moveOn(at) {
@@ -1129,19 +1219,36 @@
     if (id) { barGo(id); }
   }
   function startFail(prefill) {
-    if (!REVOK || !verdictStop()) return;
-    if (noteFor !== null && !$('ncomp').hidden) { $('vmsg').textContent = 'Save or cancel the sticky note first.'; paintPbar(); return; }
-    $('vmsg').textContent = ''; showSoft($('pcomp')); failFor = STOPS[cur].id; failRegs = []; paintChips(); $('vnote').value = typeof prefill === 'string' ? prefill : ''; paintTool(); paintPbar(); $('vnote').focus();
+    if (!REVOK || REVDOWN || !verdictStop()) return;
+    if (noteFor !== null && !$('ncomp').hidden) { $('vmsg').textContent = 'Save or close the sticky note first.'; paintPbar(); return; }
+    $('vmsg').textContent = ''; showSoft($('pcomp'));
+    var id = STOPS[cur].id, dr = DRAFTS[id], old = typeof prefill === 'string' ? prefill : '';
+    if (failFor !== id) {
+      if (dr) takeDraft(id, dr);
+      else {
+        /* a saved note opened again brings its spots, so saving it keeps them */
+        failFor = id; failWas = old; failRegs = old ? (revOf(STOPS[cur]).regions || []).map(function (r) { return { id: r.id, where: r.where, picture: r.picture === true }; }) : []; failAbout = old ? null : aboutNow(); $('vnote').value = old; paintChips();
+      }
+    }
+    paintTool(); paintPbar(); paintRowStatus(); $('vnote').focus();
   }
   function saveFail() {
     /* the note saves only onto the step it was opened on, and only while that step is on show */
-    var t = verdictStop(); if (!t || failFor !== t.id) return;
-    var note = $('vnote').value.trim();
-    if (!note) { $('vmsg').textContent = 'Say what’s wrong to fail it.'; $('vnote').focus(); return; }
-    setVerdict('failed', note, false);
+    var t = verdictStop(); if (!t || failFor !== t.id || failSaving) return;
+    var text = $('vnote').value.trim();
+    if (!text) { $('vmsg').textContent = 'Say what’s wrong to fail it.'; $('vnote').focus(); return; }
+    if (failRegs.pending) { $('vmsg').textContent = 'The spot is still being saved.'; paintPbar(); return; }
+    var a = failAbout, id = t.id, regs = failRegs, lead = a ? aboutLead(a) : '', full = text.length + lead.length <= 2000 ? lead + text : text;
+    var save = function () {
+      failSaving = false; if (verdictStop() !== STOPS[cur] || !STOPS[cur] || STOPS[cur].id !== id) return;
+      setVerdict('failed', full, false, { text: text, about: a, regs: regs, ids: regs.map(function (r) { return r.id; }).concat(a && a.region && regs.length < MAX_REGIONS ? [a.region] : []) });
+    };
+    /* the change's place goes along as a spot, cut once. One that cannot be cut never holds the note back */
+    if (!a || !a.body || a.region || regs.length >= MAX_REGIONS) { save(); return; }
+    failSaving = true; sendRegion(a.body).then(function (j) { a.region = j.id; }, function () {}).then(save);
   }
-  /* Cancel ends the composer: the bar shows the step's saved verdict again, untouched */
-  function cancelFail() { hideSoft($('pcomp')); failFor = null; failRegs = []; paintChips(); $('vmsg').textContent = ''; paintTool(); paintPbar(); }
+  /* Closing the composer saves nothing and loses nothing: the bar shows the step's saved verdict again, and the words wait for the next Fail */
+  function cancelFail() { hideSoft($('pcomp')); stashFail(false); paintChips(); $('vmsg').textContent = ''; paintTool(); paintPbar(); }
   /* ---------- region notes: with the Point tool on, draw on a pane to point at a spot ---------- */
   var MAX_REGIONS = 4, MIN_DRAG = 4, drag = null;
   /* the open note a drag belongs to: the fail box of the step on show, else the new sticky note. A fail box left over from another step takes nothing. */
@@ -1158,33 +1265,43 @@
     ['fail', 'note'].forEach(function (ctx) {
       var box = $(ctx === 'fail' ? 'vchips' : 'nchips'); if (!box) return;
       box.textContent = '';
+      if (ctx === 'fail' && failAbout) {
+        var off = el('button', { type: 'button', 'aria-label': 'This note is about the whole step, not change ' + failAbout.no, title: 'Detach' }, '\u00d7');
+        off.addEventListener('click', function () { failAbout = null; paintChips(); keepDrafts(); $('vnote').focus(); });
+        box.append(el('span', { class: 'rchip about' }, el('span', { class: 'mkn' + (failAbout.gone ? ' b' : '') }, String(failAbout.no)), el('span', {}, failAbout.name), off));
+      }
       regsOf(ctx).forEach(function (r) {
         var x = el('button', { type: 'button', 'aria-label': 'Remove this spot: ' + r.where }, '\u00d7');
         x.addEventListener('click', function () {
           var list = regsOf(ctx), at = list.indexOf(r);
           if (at < 0) return;
-          list.splice(at, 1); paintChips();
+          list.splice(at, 1); list.drawn = true; paintChips(); keepDrafts();
         });
         var face = r.picture ? el('img', { src: withToken('/timeline/' + task + '/region/' + r.id), alt: r.where, title: r.where }) : document.createTextNode(r.where);
         box.append(el('span', { class: 'rchip' }, face, x));
       });
     });
   }
+  function sendRegion(body) {
+    return fetch(withToken('/timeline/' + task + '/review/region'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { if (!r.ok) throw new Error(j && j.error && j.error !== 'not found' ? j.error : 'That spot was not saved: this picture cannot be marked.'); return j; }); });
+  }
   function postRegion(ctx, body) {
-    var list = regsOf(ctx), say = $(ctx === 'fail' ? 'vmsg' : 'sbmsg');
-    if (ctx === 'fail' && list.length + (list.pending || 0) >= MAX_REGIONS) { say.textContent = 'At most four spots on one note.'; return; }
-    list.pending = (list.pending || 0) + 1; say.textContent = '';
-    fetch(withToken('/timeline/' + task + '/review/region'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : 'That spot was not saved.'); return j; }); })
+    var list = regsOf(ctx), say = ctx === 'fail' ? function (t) { $('vmsg').textContent = t; } : sbSay;
+    if (ctx === 'fail' && list.length + (list.pending || 0) >= MAX_REGIONS) { say('At most four spots on one note.'); return; }
+    list.pending = (list.pending || 0) + 1; say('');
+    sendRegion(body)
       .then(function (j) {
         list.pending--;
         /* the note this spot was drawn for is gone (saved, cancelled, or another step): the spot is dropped, never moved to the note now open */
-        if (list !== regsOf(ctx)) return;
+        if (list !== regsOf(ctx) && !keptList(list)) return;
         if (ctx === 'note') list.length = 0; /* a sticky note points at one spot: a newer one replaces the older */
-        list.push({ id: j.id, where: String(j.where || 'A spot'), picture: j.picture === true }); paintChips();
+        list.push({ id: j.id, where: String(j.where || 'A spot'), picture: j.picture === true }); list.drawn = true; paintChips(); keepDrafts();
       })
-      .catch(function (e) { list.pending--; say.textContent = (e && e.message) || 'That spot was not saved.'; });
+      .catch(function (e) { list.pending--; say((e && e.message) || 'That spot was not saved.'); });
   }
+  /* a list that waits with an unsaved note still takes its spot */
+  function keptList(list) { return [DRAFTS, NDRAFTS].some(function (d) { return Object.keys(d).some(function (k) { return d[k].regs === list; }); }); }
   function upFrom(t, test) { for (var n = t; n; n = n.parentNode) { var v = test(n); if (v) return v === true ? n : v; } return null; }
   function sideOf(t) { return upFrom(t, function (n) { return n.id === 'pb' ? 'before' : n.id === 'pa' ? 'after' : null; }); }
   function lineNo(t) { var v = upFrom(t, function (n) { return n.getAttribute && n.getAttribute('data-line'); }); return v === null ? null : Number(v); }
@@ -1236,7 +1353,9 @@
   }
   function dragStart(e) {
     drag = null;
-    if (e.button || !regionCtx() || !REVOK) return;
+    if (e.button || !regionCtx() || !REVOK || SPLIT.moving) return;
+    /* what is drawn around must be seen: the frost clears, both sides stay */
+    if (CF.pinId !== null) dropFocus();
     var st = STOPS[cur]; if (!st || !st.change) return;
     var side = sideOf(e.target); if (!side) return;
     var pw = upFrom(e.target, function (n) { return n.classList && n.classList.contains && n.classList.contains('pagewrap'); });
@@ -1275,6 +1394,7 @@
       var pg = d.pw.getAttribute('data-page'), im = d.pw.children && d.pw.children[0];
       var nw = Number(im && im.getAttribute && im.getAttribute('width')) || 0, nh = Number(im && im.getAttribute && im.getAttribute('height')) || 0;
       body = { change: d.change, side: d.side, kind: 'picture', page: pg ? Number(pg) : null, rect: [x1, y1, x2 - x1, y2 - y1] };
+      if (d.pw.getAttribute('data-cpic')) body.cpic = d.pw.getAttribute('data-cpic');
       if (d.free) {
         if (nw && nh ? (x2 - x1) * nw < MIN_LASSO || (y2 - y1) * nh < MIN_LASSO : bb.x2 - bb.x1 < MIN_LASSO || bb.y2 - bb.y1 < MIN_LASSO) return;
         body.shape = { type: 'lasso', points: thin(pts, MAX_POINTS).map(function (p) { return [fx(p[0]), fy(p[1])]; }) };
@@ -1311,12 +1431,13 @@
     return { change: st.change.key, side: side, kind: 'lines', from: Math.min(a, b), to: Math.max(a, b) };
   }
   function openNoteBox(id, text) {
-    noteFor = id; noteRegs = []; paintChips(); $('nnote').value = text; $('nlabel').textContent = id ? 'Edit this note' : 'Sticky note';
+    stashNote();
+    var d = NDRAFTS[id]; delete NDRAFTS[id]; noteFor = id; noteRegs = d ? d.regs : []; noteWas = text; paintChips(); $('nnote').value = d ? d.text : text; $('nlabel').textContent = id ? 'Edit this note' : 'Sticky note';
     showSoft($('ncomp')); paintTool(); $('nnote').focus();
   }
   function startNote(n) {
-    if (!REVOK) return;
-    if (failFor && !$('pcomp').hidden) { noteSay('Save or cancel the fail note first.'); return; }
+    if (!REVOK || REVDOWN) return;
+    if (failFor && !$('pcomp').hidden) { noteSay('Save or close the fail note first.'); return; }
     var open = noteFor !== null && !$('ncomp').hidden;
     if (n) {
       openNoteBox(n.id, n.text);
@@ -1329,20 +1450,32 @@
     $('vmsg').textContent = ''; paintPbar();
   }
   function stopWithChange(key) { for (var i = 0; i < STOPS.length; i++) if (STOPS[i].change && STOPS[i].change.key === key) return STOPS[i]; return null; }
-  function closeNote() { noteFor = null; noteRegs = []; paintChips(); $('nnote').value = ''; hideSoft($('ncomp')); paintTool(); }
+  var noteWas = '';
+  function noteDraft() { var text = $('nnote').value || ''; return (text.trim() === '' || text === noteWas) && !noteRegs.length && !noteRegs.pending ? null : { text: text, regs: noteRegs }; }
+  function stashNote() {
+    if (noteFor === null) return;
+    var d = noteDraft(); if (d) NDRAFTS[noteFor] = d; else delete NDRAFTS[noteFor];
+  }
+  /* put away: `saved` ends the draft, else the words wait for the next time the same note is opened */
+  function closeNote(saved) { if (saved) delete NDRAFTS[noteFor]; else stashNote(); noteFor = null; noteRegs = []; paintChips(); $('nnote').value = ''; hideSoft($('ncomp')); paintTool(); keepDrafts(); }
   function sendNote(url, body) {
-    return fetch(withToken('/timeline/' + task + url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : 'The note was not saved.'); return j; }); });
+    return wrote(fetch(withToken('/timeline/' + task + url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : 'The note was not saved.'); return j; }); }));
   }
   function saveNote() {
     var text = $('nnote').value.trim();
     if (!text) { noteSay('Write the note first.'); $('nnote').focus(); return; }
     if (noteRegs.pending) { noteSay('The spot is still being saved.'); return; }
     var id = noteFor, body = id ? { text: text } : { text: text, regionId: noteRegs.length ? noteRegs[0].id : undefined, stop: STOPS[cur] ? STOPS[cur].id : undefined };
-    sendNote('/review/notes' + (id ? '/' + id : ''), body).then(function () { if (noteFor === id) closeNote(); noteSay(''); return loadStatus(); }).catch(function (e) { noteSay((e && e.message) || 'The note was not saved.'); });
+    sendNote('/review/notes' + (id ? '/' + id : ''), body).then(function (j) {
+      /* words typed while it was being saved stay in the box, as an edit of the note just saved */
+      if (noteFor === id && $('nnote').value.trim() !== text) { noteFor = id || (j && j.id) || 0; noteWas = text; noteRegs = []; $('nlabel').textContent = 'Edit this note'; paintChips(); }
+      else if (noteFor === id) closeNote(true); else if (NDRAFTS[id] && NDRAFTS[id].text.trim() === text) delete NDRAFTS[id];
+      keepDrafts(); noteSay(''); return loadStatus();
+    }).catch(function (e) { noteSay((e && e.message) || 'The note was not saved.'); });
   }
   function deleteNote(n) {
-    sendNote('/review/notes/' + n.id, { deleted: true }).then(function () { if (noteFor === n.id) closeNote(); return loadStatus(); }).catch(function (e) { noteSay((e && e.message) || 'The note was not deleted.'); });
+    sendNote('/review/notes/' + n.id, { deleted: true }).then(function () { if (noteFor === n.id) closeNote(true); else delete NDRAFTS[n.id]; return loadStatus(); }).catch(function (e) { noteSay((e && e.message) || 'The note was not deleted.'); });
   }
   /* the bar's list: one entry per live note; the text reopens it for editing, the cross deletes it */
   function paintNotes() {
@@ -1363,6 +1496,8 @@
     var at = null;
     if (r.kind === 'picture') {
       var w = within(pane, 'data-page', []).filter(function (x) { return r.page == null || x.getAttribute('data-page') === String(r.page); })[0];
+      /* a connector's picture carries no page number: with one picture on the side, the spot is on it */
+      if (!w && r.page == null && pane.querySelectorAll) { var ws = pane.querySelectorAll('.pagewrap'); if (ws.length === 1) w = ws[0]; }
       if (w) { var q = w.getBoundingClientRect(), rc = r.rect || [0, 0, 0, 0]; at = { left: q.left + rc[0] * q.width, top: q.top + rc[1] * q.height }; }
     } else {
       var want = String(r.from), t = within(pane, 'data-line', []).filter(function (x) { return x.getAttribute('data-line') === want; })[0];
@@ -1389,6 +1524,8 @@
   $('pbnote').addEventListener('click', function () { startNote(null); });
   $('ngo').addEventListener('click', saveNote);
   $('nno').addEventListener('click', function () { closeNote(); noteSay(''); });
+  /* the same keys as the fail note: Enter saves, Shift+Enter is a new line, Escape closes and keeps the words */
+  $('nnote').addEventListener('keydown', function (e) { if (composing(e)) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) saveNote(); } else if (e.key === 'Escape') { e.preventDefault(); closeNote(); noteSay(''); } });
   window.addEventListener('resize', paintMarks);
   /* the undo bar: six seconds, then the verdict stands. U or Undo puts back what each file had before and returns to that step. */
   function toast(text) {
@@ -1397,13 +1534,17 @@
   }
   function undo() {
     if (!LAST) return;
+    /* the verdicts cannot be read: nothing is put back over what CoCheck may hold; the Undo stays on offer */
+    if (REVDOWN) { $('vmsg').textContent = DOWN_SAY; paintPbar(); return; }
     var l = LAST; LAST = null; clearTimeout(toastTimer); hideSoft($('toast'));
-    postAll(l.prev).then(function () { paintRows(); repaintList(); relocate(l); reopenDraft(l); }).catch(function (e) { $('vmsg').textContent = (e && e.message) || 'The verdict was not put back.'; paintRows(); paintVerdict(); });
+    postAll(l.prev).then(function () { paintRows(); paintTicks(); relocate(l); reopenDraft(l); }).catch(function (e) { $('vmsg').textContent = (e && e.message) || 'The verdict was not put back.'; paintRows(); paintTicks(); paintVerdict(); });
   }
   /* U on a failed step keeps what was typed: the composer comes back open on that step with its note and spots as a draft (nothing is saved until Save) */
   function reopenDraft(l) {
     var s = STOPS[cur]; if (!l.draft || !s || s.id !== l.step) return;
-    failFor = s.id; failRegs = l.draft.regs; $('vnote').value = l.draft.note || ''; showSoft($('pcomp')); paintChips(); paintTool();
+    /* words typed since are newer than the note taken back: they stay */
+    if ((failFor === s.id && $('vnote').value.trim() !== '') || DRAFTS[s.id]) return;
+    l.draft.regs.drawn = true; takeDraft(s.id, { note: l.draft.note || '', regs: l.draft.regs, about: l.draft.about, was: '' }); paintTool(); keepDrafts();
   }
   function relocate(l) {
     {
@@ -1422,6 +1563,7 @@
     var kept = rebuildRail(false, buildRail); paintPlace(); showCurrent(); paintRows(); paintTag(); kept();
   }
   /* after a send-back or a submission the new marker is drawn at once; nothing else on the page is touched (a shown prompt stays) */
+  /* after this tab's own send-back or sign-off: the markers and the notes left are drawn at once; the quiet re-read takes the rest */
   function refreshPasses() {
     fetch(withToken('/timeline/' + task + '/review/status')).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.passes) setPasses(j.passes); if (j && Array.isArray(j.notes)) { NOTES = j.notes; paintNotes(); } }).catch(function () {});
   }
@@ -1470,13 +1612,42 @@
     el.textContent = parts.join('. ');
     el.hidden = parts.length === 0;
   }
-  function loadStatus() {
+  /* The verdicts, the notes and the sign-off state, read at the first paint, with each change of the agent's work, and again every few seconds while the
+     page asks after the agent (another tab, or another window, may have judged meanwhile). A quiet read that brings nothing new changes nothing; a read
+     that crossed a save of this tab's own is dropped (that save's answer is newer) and the next one is taken. */
+  var statusSeen = '', statusAsked = 0, statusFails = 0, statusRetry = null, STATUS_EVERY = 5000, STATUS_WAITS = [2000, 4000, 8000];
+  var DOWN_SAY = 'CoCheck can’t be reached right now, so nothing was saved.';
+  /* quiet (true): a re-read, applied only when it brings something new. A shown Send back panel goes only if what it stands on changed (clearPrompt). */
+  function loadStatus(quiet) {
+    var gen = writeGen; statusAsked = Date.now();
     return fetch(withToken('/timeline/' + task + '/review/status')).then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.json(); }).then(function (j) {
       if (!j || typeof j.stops !== 'object' || j.stops === null) throw new Error('status shape');
-      REV = j.stops; REVOK = true; SUBMITTED = j.submitted || null; SUBSTATE = typeof j.submitState === 'string' ? j.submitState : (j.submitted ? 'submitted' : 'none'); EARLIER = Array.isArray(j.earlier) ? j.earlier.length : 0; paintFollow(j); setPasses(j.passes); NOTES = Array.isArray(j.notes) ? j.notes : []; paintRows(); paintVerdict(); noteFailed(j); paintNotes();
+      statusUp();
+      var key = JSON.stringify(j);
+      if (writing > 0 || gen !== writeGen) { statusAsked = 0; openOnce(); return; }
+      if (quiet === true && key === statusSeen) return;
+      statusSeen = key;
+      REV = j.stops; REVOK = true; readDrafts(); SUBMITTED = j.submitted || null; SUBSTATE = typeof j.submitState === 'string' ? j.submitState : (j.submitted ? 'submitted' : 'none'); EARLIER = Array.isArray(j.earlier) ? j.earlier.length : 0; paintFollow(j); setPasses(j.passes); NOTES = Array.isArray(j.notes) ? j.notes : []; paintRows(); paintTicks(); paintVerdict();
+      noteFailed(j);
+      paintNotes();
       openOnce();
-    }).catch(function () { REVOK = false; paintSendBack(); paintSubmit(); openOnce(); });
+    }).catch(function () { statusDown(); openOnce(); });
   }
+  /* a failed read keeps what is on show, turns the controls off, and tries again quietly after 2, 4 and 8 s; only then the line under the header says so, with Try again */
+  function statusDown() {
+    statusFails++; if (statusRetry !== null && typeof clearTimeout === 'function') clearTimeout(statusRetry); statusRetry = null;
+    if (!REVDOWN) { REVDOWN = true; paintVerdict(); paintSendBack(); paintSubmit(); }
+    if (statusFails <= STATUS_WAITS.length) { if (typeof setTimeout === 'function') statusRetry = setTimeout(function () { statusRetry = null; loadStatus(true); }, STATUS_WAITS[statusFails - 1]); }
+    else setTrouble('status', 'CoCheck can’t read this task’s verdicts right now, so Pass, Fail, Note and Sign off are off. They come back as soon as it answers.', function () { loadStatus(true); });
+  }
+  function statusUp() {
+    statusFails = 0; if (statusRetry !== null && typeof clearTimeout === 'function') clearTimeout(statusRetry); statusRetry = null;
+    if (!REVDOWN) return;
+    REVDOWN = false; setTrouble('status', null); if ($('vmsg').textContent === DOWN_SAY) $('vmsg').textContent = '';
+    paintVerdict(); paintSendBack(); paintSubmit();
+  }
+  /* after each ask about the agent's work: the verdicts again, every STATUS_EVERY, unless a quiet retry is already waiting */
+  function statusTick() { if (booted && !statusRetry && Date.now() - statusAsked >= STATUS_EVERY) loadStatus(true); }
   /* Toggle-off is decided here, never from the bar's pressed state (which reads "failed" when any covered file failed): a click clears only when every covered file already holds the verdict. */
   function holdsAll(status) { var s = STOPS[cur]; return !!s && (!s.hdr ? revOf(s).status === status : coversOf(s).every(function (c) { return revOf(c).status === status; })); }
   /* The Pass button stays on the step it judged, so a second click on the same step clears it (moving on at the second click would send it
@@ -1521,13 +1692,14 @@
     if (mode === 'files') { var at = fileOfStop(id); if (at) { fcur = at; ftrail = []; paintFiles(); return; } setMode('steps'); }
     computeVis(); go(i);
   }
-  function repaintList() { if (mode === 'files' && FV && FILES.length) FV.paintList($('fileslist'), FILES, fcur.f, FH); }
+  /* the file rows' and the version cards' ticks follow every verdict where they stand: when the verdicts arrive, after each verdict and after an undo */
+  function paintTicks() { if (mode === 'files' && FV && FILES.length) FV.paintTicks($('fileslist'), $('strip'), FILES, FILES[fcur.f], FH); }
   function paintPbar() {
     var box = $('pbar'); if (!box) return;
-    /* a fail note belongs to the step on show: once what is on show takes no verdict (a quiet row, a read-only file) the note closes at once, unsaved */
-    if (failFor && !verdictStop()) { failFor = null; failRegs = []; hideNow($('pcomp')); $('vnote').value = ''; paintChips(); paintTool(); }
+    /* a fail note belongs to the step on show: once what is on show takes no verdict (a quiet row, a read-only file) the note closes at once and waits with its step */
+    if (failFor && !verdictStop()) { stashFail(true); hideNow($('pcomp')); $('vnote').value = ''; paintChips(); paintTool(); }
     paintMarks();
-    var all = changeStops(), b = REVOK ? barStop() : null;
+    var all = changeStops(), b = REVOK || REVDOWN ? barStop() : null;
     /* the bar is on whenever the rail is: with no change to step through (or no status) it shows the settings icon alone, so Newest first is always in reach */
     box.hidden = !(STOPS && STOPS.length);
     if (box.classList) box.classList[b ? 'remove' : 'add']('solo');
@@ -1543,7 +1715,7 @@
     $('pblabel').textContent = t ? t.label || '' : QV ? $('h1').textContent : rf ? rf.name || String(rf.file || '').split('/').pop() : (cs && cs.label) || '';
     $('pbmsg').textContent = $('vmsg').textContent || '';
     $('pbprev').disabled = at <= 0; $('pbnext').disabled = at >= all.length - 1;
-    $('pbpass').disabled = !t; $('pbfail').disabled = !t;
+    $('pbpass').disabled = !t || REVDOWN; $('pbfail').disabled = !t || REVDOWN; $('pbnote').disabled = REVDOWN;
     /* the Fail/Pass pair is not drawn on a step that takes no verdict (it never becomes available there); the P and F keys follow verdictStop */
     var pv = $('pbverdict'); if (pv) pv.hidden = !t;
     $('pbpass').setAttribute('aria-pressed', String(st === 'passed')); $('pbfail').setAttribute('aria-pressed', String(st === 'failed'));
@@ -1566,8 +1738,9 @@
   $('vstat').addEventListener('click', editSaved);
   $('vfailgo').addEventListener('click', saveFail);
   $('vfailno').addEventListener('click', cancelFail);
-  /* the fail note's own keys: Enter saves (Shift+Enter is a new line), Escape cancels. Nothing else is taken, and no other field has these. */
-  $('vnote').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveFail(); } else if (e.key === 'Escape') { e.preventDefault(); cancelFail(); } });
+  /* the fail note's own keys: Enter saves (Shift+Enter is a new line), Escape closes and keeps the words. The F that opened the box, still held down, types nothing into it. */
+  var heldF = false;
+  $('vnote').addEventListener('keydown', function (e) { if (heldF && e.repeat) { e.preventDefault(); return; } heldF = false; if (composing(e)) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) saveFail(); } else if (e.key === 'Escape') { e.preventDefault(); cancelFail(); } });
   $('undo').addEventListener('click', undo);
   /* The task bar. Progress counts changes only (a header, a request or a message is not a change), and every change, hidden or not. */
   function changeStops() { return STOPS.filter(function (s) { return !!s.change; }); }
@@ -1585,13 +1758,23 @@
     $('failcount').hidden = fails === 0; $('failcount').textContent = String(fails);
     paintPbar();
   }
-  $('sbclose').addEventListener('click', function () { clearPrompt(true); $('sendback').focus(); });
-  /* Send back panel: the server writes the prompt from the record; this shows it as the prefilled value of an editable textarea (never markup). The fixed follow-up line sits outside the box; Copy puts the box text, a blank line and that line on the clipboard and records exactly that. */
+  $('sbclose').addEventListener('click', function () { clearPrompt(true); paintSendBack(); $('sendback').focus(); });
+  /* Esc closes the panel. Untouched or copied text goes as Done does; edited text not copied yet is only put away, and Send back brings it back. No key here reaches the page's shortcuts. */
+  function sbEsc() { if (sbDirty && !sbCopied) $('sbout').hidden = true; else clearPrompt(true); paintSendBack(); $('sendback').focus(); }
+  /* A line about a send-back or a sticky note's spot: inside the panel while it shows, under the bar while it does not, so it is never written where nobody sees it */
+  function sbSay(t) { var open = !$('sbout').hidden; $('sbmsg').textContent = open ? t : ''; $('sbbar').textContent = open ? '' : t; }
+  $('sbout').addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || composing(e)) return;
+    e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); sbEsc();
+  });
+  /* Send back panel: the server writes the prompt from the record; this shows it as the prefilled value of an editable textarea (never markup). Opening it records nothing
+     (the server's preview). The first Copy records the send-back (the server's own prompt, with the choice made when it opened) and gets its follow-up line, which then
+     shows outside the box; every Copy puts the box text, a blank line and that line on the clipboard and records exactly that. Done ends the panel: the next one is a new send-back. */
   function paintSendBack() {
     var box = $('taskbar'); if (!box) return;
-    box.hidden = !REVOK;
-    var can = liveFails() > 0 || NOTES.length > 0;
-    $('sendback').disabled = !can;
+    box.hidden = !REVOK && !REVDOWN;
+    var can = liveFails() > 0 || NOTES.length > 0 || (sbDirty && !sbCopied); /* edited text put away stays within reach */
+    $('sendback').disabled = !can || REVDOWN;
     /* Send back shows only once there is something to send (a failed change or a note), never as a dead button */
     $('sendback').hidden = !can;
     $('sendback').title = can ? '' : 'Fail a change or write a note to send the work back.';
@@ -1599,14 +1782,27 @@
   }
   /* A shown prompt carries the notes it was built with, so a note change hides and empties it like a verdict change does. */
   /* A shown prompt belongs to the failed set it was built from: any verdict change or reload hides and empties it. */
-  var sbDirty = false, sbMarker = '', sbId = 0;
-  /* Text the person changed is theirs: a refresh, a verdict change or a note edit never hides or empties it. Only Done (force) clears it. */
-  function clearPrompt(force) { if (sbDirty && force !== true) return; sbDirty = false; sbMarker = ''; sbId = 0; var o = $('sbout'); if (o) o.hidden = true; var t = $('sbtext'); if (t) t.value = ''; var mk = $('sbmarker'); if (mk) mk.textContent = ''; var m = $('sbmsg'); if (m) m.textContent = ''; }
-  $('sbtext').addEventListener('input', function () { sbDirty = true; });
+  /* sbCopied: the box's text as it stands is on the clipboard */
+  var sbDirty = false, sbCopied = false, sbMarker = '', sbId = 0, sbBody = null, sbRec = null, sbGen = 0, sbBasis = '', sbKeyAt = null, sbOpening = false;
+  var SB_CHANGED = 'Failed steps or notes changed since this text was made, so it was made again. Check it and press Copy again.';
+  /* What a shown panel stands on, as this page holds it: each failed step it sends, with its note and spots, and each sticky note unless the person left them out */
+  function sbKey() {
+    var gone = SUBMIT && Array.isArray(SUBMIT.superseded) ? SUBMIT.superseded : [];
+    var steps = changeStops().filter(function (s) { return revOf(s).status === 'failed' && gone.indexOf(s.id) < 0; }).map(function (s) { var v = revOf(s); return [s.id, v.note, (v.regions || []).map(function (r) { return r.id; })]; });
+    return JSON.stringify([steps, sbBody && sbBody.notes === false ? [] : NOTES.map(function (n) { return [n.id, n.text, n.regionId]; })]);
+  }
+  /* A shown panel goes only when what it stands on changed (a step failed, cleared or noted again, a note added, edited or gone), never for anything else.
+     Text the person changed is theirs: only Done (force) clears it. A panel still being made is left to arrive. */
+  function clearPrompt(force) {
+    if (force !== true && (sbDirty || sbOpening || (sbKeyAt !== null && sbKeyAt === sbKey()))) return;
+    emptyPrompt();
+  }
+  function emptyPrompt() { sbDirty = false; sbCopied = false; sbMarker = ''; sbId = 0; sbBody = null; sbRec = null; sbBasis = ''; sbKeyAt = null; sbOpening = false; sbGen++; var o = $('sbout'); if (o) o.hidden = true; var t = $('sbtext'); if (t) t.value = ''; var mk = $('sbmarker'); if (mk) mk.textContent = ''; var m = $('sbmsg'); if (m) m.textContent = ''; var bm = $('sbbar'); if (bm) bm.textContent = ''; }
+  $('sbtext').addEventListener('input', function () { sbDirty = true; sbCopied = false; });
   function noteFailed(j) { if (j && j.submit) SUBMIT = j.submit; clearPrompt(); paintSendBack(); paintSubmit(); }
   $('sendback').addEventListener('click', function () {
     /* An edited box is kept: a new send-back would replace the person's words. Done clears it first. */
-    if (sbDirty) { $('sbout').hidden = false; $('sbmsg').textContent = 'Your edited text is kept. Press Done to start over.'; return; }
+    if (sbDirty && !(sbCopied && $('sbout').hidden)) { $('sbout').hidden = false; sbSay('Your edited text is kept. Press Done to start over.'); return; }
     /* With failed steps and sticky notes both standing, the person picks whether the notes go too; with only one of them there is nothing to pick */
     var fails = liveFails();
     if (fails > 0 && NOTES.length > 0) {
@@ -1630,23 +1826,68 @@
     if (e.key === 'Enter' && !(e.target && e.target.id === 'sbdlgcancel')) { e.preventDefault(); sbDlgGo(); }
     else if (e.key === 'Escape') { e.preventDefault(); sbDlgCancel(); }
   });
-  function postSendBack(body) {
-    $('sbmsg').textContent = '';
-    fetch(withToken('/timeline/' + task + '/review/sendback'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : 'The send-back was not saved.'); return j; }); })
-      .then(function (j) { $('sbtext').value = j.prompt; if (j.untracked) $('sbmsg').textContent = 'Tracking is off for this task, so CoCheck did not record the agent\'s recent work.'; sbDirty = false; sbId = j.id; sbMarker = j.marker; $('sbmarker').textContent = j.marker; $('sbout').hidden = false; $('sbtext').focus(); refreshPasses(); })
-      .catch(function (e) { $('sbmsg').textContent = (e && e.message) || 'The send-back was not saved.'; });
+  function sendBackPost(body) {
+    var p = fetch(withToken('/timeline/' + task + '/review/sendback'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j && j.error ? j.error : 'The send-back was not saved.'); e.changed = !!(j && j.changed); throw e; } return j; }); });
+    return body.preview === true ? p : wrote(p);
+  }
+  /* opening the panel asks for the prompt alone, with the basis it stands on; nothing is recorded until Copy */
+  function postSendBack(body, said) {
+    $('sbmsg').textContent = ''; $('sbbar').textContent = '';
+    var gen = ++sbGen, prev = {}; Object.keys(body).forEach(function (k) { prev[k] = body[k]; }); prev.preview = true;
+    sbOpening = true;
+    sendBackPost(prev)
+      .then(function (j) {
+        if (gen !== sbGen) return;
+        sbOpening = false; $('sbtext').value = j.prompt; $('sbmsg').textContent = said || (j.untracked ? 'Tracking is off for this task, so CoCheck did not record the agent\'s recent work.' : '');
+        sbDirty = false; sbCopied = false; sbId = 0; sbMarker = ''; sbRec = null; sbBody = body; sbBasis = typeof j.basis === 'string' ? j.basis : ''; sbKeyAt = sbKey(); $('sbmarker').textContent = ''; $('sbbar').textContent = ''; $('sbout').hidden = false; sbTop();
+      })
+      .catch(function (e) { if (gen === sbGen) { sbOpening = false; sbSay((e && e.message) || 'The send-back was not saved.'); } });
+  }
+  /* The text opens at its first line with the cursor there, never scrolled to its end */
+  function sbTop() { var t = $('sbtext'); if (t.setSelectionRange) t.setSelectionRange(0, 0); t.focus(); t.scrollTop = 0; }
+  /* The first Copy of a panel records its send-back, once however fast Copy is pressed again, and only if it still covers what the panel was made from
+     (the basis): else nothing is recorded or copied and the panel is made again. It resolves to the record: its id, its line and the server's own text. */
+  function recordSendBack() {
+    if (sbId) return Promise.resolve({ id: sbId, marker: sbMarker, prompt: null });
+    if (sbRec) return sbRec;
+    var gen = sbGen, body = {}, sent = sbBody || {}; Object.keys(sent).forEach(function (k) { body[k] = sent[k]; }); if (sbBasis) body.basis = sbBasis;
+    sbRec = sendBackPost(body).then(function (j) {
+      if (gen === sbGen) {
+        sbId = j.id; sbMarker = j.marker; $('sbmarker').textContent = j.marker;
+        if (!sbDirty && typeof j.prompt === 'string' && $('sbtext').value !== j.prompt) { var tb = $('sbtext'), top = tb.scrollTop; tb.value = j.prompt; tb.scrollTop = top; }
+        /* the notes it carried are sent now: the panel stands on what is left */
+        if (sent.notes !== false) NOTES = [];
+        sbKeyAt = sbKey();
+      }
+      refreshPasses(); return j;
+    }, function (e) {
+      if (gen === sbGen) { sbRec = null; if (e && e.changed) { var edited = sbDirty; sbDirty = false; postSendBack(sent, SB_CHANGED + (edited ? ' Your changes to the text were not kept.' : '')); } }
+      else if (e) e.closed = true; /* the panel was closed meanwhile: it is not made again */
+      throw e;
+    });
+    return sbRec;
   }
   $('sbcopy').addEventListener('click', function () {
-    var t = $('sbtext'), text = t.value + '\n\n' + sbMarker;
-    if (!sbMarker) return;
+    var box = $('sbtext').value, edited = sbDirty, clip = navigator.clipboard, failed = null, text = '', recId = 0;
+    if (!sbBody || !$('sbout') || $('sbout').hidden) return;
     var done = function () {
-      $('sbmsg').textContent = 'Copied.';
-      fetch(withToken('/timeline/' + task + '/review/sendback-copy'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: sbId, text: text }) })
-        .then(function (r) { if (!r.ok) $('sbmsg').textContent = 'Copied, but the copy was not recorded.'; }, function () { $('sbmsg').textContent = 'Copied, but the copy was not recorded.'; });
-    }, fail = function () { $('sbmsg').textContent = 'Could not copy; select the text and copy it yourself.'; };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fail);
-    else fail(); /* no clipboard API: select() + execCommand would copy the box alone, so nothing is copied and nothing is recorded */
+      if ($('sbtext').value === box || (!edited && !sbDirty)) sbCopied = true; /* words typed since the press are not on the clipboard */
+      sbSay('Copied.');
+      fetch(withToken('/timeline/' + task + '/review/sendback-copy'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: recId, text: text }) })
+        .then(function (r) { if (!r.ok) sbSay('Copied, but the copy was not recorded.'); }, function () { sbSay('Copied, but the copy was not recorded.'); });
+    }, fail = function () { if (failed !== SB_CHANGED) sbSay(failed ? failed : 'Could not copy; select the text and copy it yourself.'); };
+    /* no clipboard API: select() + execCommand would copy the box alone, so nothing is copied and nothing is recorded */
+    if (!clip || !clip.writeText) { fail(); return; }
+    /* the text is the box as it was at the click; an untouched box is the text the send-back was recorded with. Done pressed meanwhile does not undo a Copy. */
+    var full = recordSendBack().then(function (j) { recId = j.id; text = (edited || typeof j.prompt !== 'string' ? box : j.prompt) + '\n\n' + j.marker; return text; }, function (e) { failed = e && e.changed ? (e.closed ? 'Nothing was copied: failed steps or notes changed. Press Send back again.' : SB_CHANGED) : (e && e.message) || 'The send-back was not saved.'; throw e; });
+    /* With the line known the text goes straight on the clipboard. Before it is known, a browser that wants the clipboard written within the click is handed
+       the text to come (a ClipboardItem holding a promise); one with no ClipboardItem writes it when the line arrives. */
+    if (sbId) { full.then(function (t) { return clip.writeText(t); }).then(done, fail); return; }
+    var item = null;
+    try { if (typeof ClipboardItem === 'function' && clip.write) item = new ClipboardItem({ 'text/plain': full.then(function (t) { return new Blob([t], { type: 'text/plain' }); }) }); } catch (e) { item = null; }
+    if (item) clip.write([item]).then(function () { return full; }).then(done, fail);
+    else full.then(function (t) { return clip.writeText(t); }).then(done, fail);
   });
   /* Sign-off panel: the server decides (failed stops block, a not-reviewed set needs the acknowledgement); this only asks and shows its answer. */
   /* SUBSTATE is none (never submitted), submitted (nothing new since the latest submission) or new_work (file states landed since it: submit again). */
@@ -1660,14 +1901,15 @@
     /* the count belongs to the sign-off on record, so it stays on show while the person decides whether to sign off again */
     $('submsg').textContent = SUBMITTED ? (again ? 'New or changed since you signed off.' : 'Signed off. You can still add to it.') + past : '';
     $('subleft').textContent = SUBMITTED && left > 0 ? ' ' + stepsLeft(left) : '';
-    if (!REVOK || !SUBMIT || (SUBMITTED && !again)) { b.disabled = true; b.title = ''; return; }
+    if (!REVOK || REVDOWN || !SUBMIT || (SUBMITTED && !again)) { b.disabled = true; b.title = ''; return; }
     b.disabled = SUBMIT.blocking.length > 0 || !SUBMIT.eligible;
     b.title = '';
   }
   function postSubmit(ack) {
+    if (REVDOWN) { if ($('subdlg').open && $('subdlg').close) $('subdlg').close(); $('submsg').textContent = DOWN_SAY; return; }
     $('submsg').textContent = '';
-    fetch(withToken('/timeline/' + task + '/review/submit'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ack ? { acknowledge: ack } : {}) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j && j.error ? j.error : 'The sign-off was not saved.'); e.refused = true; throw e; } return j; }); })
+    wrote(fetch(withToken('/timeline/' + task + '/review/submit'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ack ? { acknowledge: ack } : {}) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j && j.error ? j.error : 'The sign-off was not saved.'); e.refused = true; throw e; } return j; }); }))
       .then(function (j) { SUBMITTED = { acknowledged: Array.isArray(j.acknowledged) ? j.acknowledged : [] }; SUBSTATE = 'submitted'; EARLIER = typeof j.n === 'number' ? j.n - 1 : EARLIER; $('subdlg').close && $('subdlg').close(); paintSubmit(); refreshPasses(); })
       .catch(function (e) { if ($('subdlg').open) $('subdlg').close(); $('submsg').textContent = (e && e.message) || 'The sign-off was not saved.'; loadStatus(); });
   }
@@ -1729,26 +1971,29 @@
     paintHeader2(stop.message && stop.message.helper && stop.card && stop.card.title ? stop.card.title : stop.title === undefined ? stop.head : stop.title, stop.path, (stop.change && stop.change.fact) || '', a, !!(stop.change && stop.change.inferred === true), signoffTagOf(stop), stop.muted ? stop.sub : null);
   }
   function render() { renderMain(); paintMarks(); paintDetails(); if (DET.open) detReadAll(); }
-  /* Under a file step's heading: what each call credited with the change did, with its collapsed "Show command". Nothing for a change no call is credited with, and nothing in the calls view. */
+  /* Under a file step's heading: a "Show command" button for the calls credited with the change, and no sentence beside it. Nothing for a change no call is credited with, and nothing in the calls view. */
   function paintStepCalls(stop) {
     var box = $('hcalls'); if (!box) return;
     box.textContent = '';
     var calls = stop && stop.change && !stop.change.secret && stop.calls ? stop.calls : [];
+    /* only a call that ran a command has anything to open */
+    calls = calls.filter(function (c) { return !c.noCommand; });
     box.hidden = calls.length === 0;
     if (!calls.length) return;
-    /* one line: the first call's words and its "Show command"; the other calls are "and N more" inside it, each with its own command */
+    /* the first call's command; the other calls are "and N more" inside it, each with what it did and its own command */
     var rest = calls.slice(1), more = null;
     if (rest.length) {
       more = el('div', { class: 'hmore' }, el('p', { class: 'hmorehead' }, 'and ' + rest.length + ' more'));
       rest.forEach(function (c) { more.append(callRow(c)); });
     }
-    if (!more || !calls[0].noCommand) { box.append(callRow(calls[0], more)); return; }
-    /* the first call has no command: the others open from their own "and N more" */
-    var tg = el('button', { type: 'button', class: 'linkbtn', 'aria-expanded': 'false' }, 'and ' + rest.length + ' more');
-    more.hidden = true;
-    tg.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); more.hidden = !more.hidden; tg.setAttribute('aria-expanded', String(!more.hidden)); });
-    var row = callRow(calls[0]); row.append(tg, more); box.append(row);
+    box.append(callRow(calls[0], more, true));
   }
+  /* the step whose contents are on screen: a step that is still being fetched takes no verdict */
+  var shownStop = null, LOADING_SAY = 'Still loading this step.';
+  /* A picture or a change list still being drawn: there is nothing to judge until some of it shows, or until the wait has gone on past its bound */
+  var pendWaived = null;
+  function showsYet(view) { return !view.pending || view.before.length + view.after.length > 0 || !!(view.chips && view.chips.open && view.chips.open.length); }
+  function stepShown(id) { shownStop = id; if ($('vmsg').textContent === LOADING_SAY) { $('vmsg').textContent = ''; paintPbar(); } }
   function renderMain() {
     if (leaveStep(QV ? null : STOPS[cur] && STOPS[cur].id)) railSig = '';
     paintStepCalls(QV ? null : STOPS[cur]);
@@ -1756,6 +2001,8 @@
     cfDrop();
     if (QV) return renderCalls();
     var stop = STOPS[cur], mine = ++seq;
+    /* moving to another step puts the before away and drops the pin; afterDraw then applies the setting */
+    if (splitStop !== stop.id) { settleMove(); SPLIT.rec = null; splitStop = stop.id; SPLIT.open = false; SPLIT.fresh = true; CF.pinId = null; CF.pinOpen = false; CF.keepPin = null; CF.last = null; PRESS = null; SPLIT.only = null; }
     syncRail(opened);
     paintHeading(stop); paintLine(stop);
     paintVerdict();
@@ -1770,8 +2017,9 @@
     $('reqview').hidden = !stop.request; $('hdrbody').hidden = !stop.hdr; $('hdrview').hidden = !stop.hdr; $('bodyview').hidden = !!((rc && !say) || stop.request || stop.hdr);
     $('stage').hidden = !rc || !!say; $('below').hidden = !rc || !!say; $('reqtext').textContent = '';
     if (!stop.hdr) $('hdrview').textContent = '';
-    $('bodyview').textContent = ''; $('stage').classList.remove('nonotes'); $('stage').classList.remove('solo-before'); $('stage').classList.remove('solo-after'); $('stage').classList.remove('unified'); resetStage();
+    $('bodyview').textContent = ''; $('stage').classList.remove('nonotes'); $('stage').classList.remove('noteson'); $('stage').classList.remove('npline'); if ($('cmtbtn')) $('cmtbtn').hidden = true; $('stage').classList.remove('solo-before'); $('stage').classList.remove('solo-after'); $('stage').classList.remove('unified'); $('stage').classList.remove('afterfirst'); $('stage').classList.remove('split'); $('stage').classList.remove('onlybefore'); ['xpb', 'xpa'].forEach(function (id) { if ($(id)) $(id).hidden = true; }); if ($('colb')) $('colb').hidden = false; AF = false; resetStage();
     ['vb', 'va', 'tb', 'ta', 'notes', 'svg', 'caveats', 'trb', 'tra', 'banner', 'viewline', 'finding'].forEach(function (id) { $(id).textContent = ''; });
+    paintChipRow(null);
     extrasFile = rc && !rc.secret ? rc.file : null;
     $('banner').hidden = true; $('viewline').hidden = true; $('finding').hidden = true; paintExtras(null);
     ['trb', 'tra'].forEach(function (id) { $(id).hidden = true; });
@@ -1780,22 +2028,26 @@
       if (stop.request) $('reqtext').textContent = stop.request.text;
       else if (stop.hdr) paintHeader(stop);
       else paintBody(stop);
-      return finish();
+      stepShown(stop.id); return finish();
     }
-    if (say) { $('bodyview').append(el('div', { class: 'empty' }, say)); return finish(); }
+    if (say) { $('bodyview').append(el('div', { class: 'empty' }, say)); stepShown(stop.id); return finish(); }
     if (rc.secret) {
       /* a secret file: its name line only, no picture, no tree */
       ['vb', 'va'].forEach(function (id) { $(id).append(el('div', { class: 'secretline' }, rc.secretLine)); });
       /* "Its contents are never shown." is this step's note in the Details panel (detPerStep) */
-      return finish();
+      stepShown(stop.id); return finish();
     }
     VT.loadingScreen($, function (t) { return el('div', { class: 'loadpane' }, loading(t)); });
     /* Before task and Now show the whole file (every page, every sheet), asked for by the same view route with ?whole=<side> */
     var wrc = solo && rc.viewUrl ? Object.assign({}, rc, { key: rc.key + '#whole-' + solo.side, viewUrl: rc.viewUrl + (rc.viewUrl.indexOf('?') < 0 ? '?' : '&') + 'whole=' + solo.side }) : rc;
     /* The glide is decided now: finish() below clears `instant` before the picture arrives, so reading it later always said "glide" */
     var glide = !instant;
+    /* what is on screen from here is the loading widget, whichever step this is: no verdict until its view is drawn */
+    shownStop = null;
     fetchView(wrc).catch(function (e) { return plainView(wrc, 'The picture is not available: ' + failureText(e)); }).then(function (view) {
       if (mine !== seq) return; /* a slower answer for an earlier moment is dropped, never drawn */
+      if (showsYet(view) || pendWaived === rc.key) stepShown(stop.id);
+      if (view && view.pending && heldOpen[rc.key]) openHeld(view);
       drawView(stop, wrc, view, solo, glide);
       afterDraw(wrc, view, solo);
       if (view && view.pending) waitForPicture(rc, mine, 0, view);
@@ -1955,10 +2207,35 @@
      A connector that said "not ready, ask again" (view.waiting) is asked again by the server only after a doubling gap (30 s to 4 min, about 7.5 minutes
      for all its asks), so its view is asked for every 30 s, for up to 20 minutes; a newer waiting answer (another ask's caveat) is drawn when it comes. */
   var WAIT_EVERY_MS = 30000, WAIT_ASKS = 40;
+  /* a picture that never came counts as failed: the changes held back for it are open chips, so none is ever left undrawn */
+  function keepChips(plain, last) {
+    if (last && last.v2 && last.chips && last.chips.openAll) { plain.chips = { open: last.chips.openAll, folded: last.chips.folded, caveats: last.chips.caveats, split: last.chips.split }; plain.released = true; }
+  }
+  /* A change held back for its picture is held no longer than the normal picture bound (the 1 s, 2 s, 4 s, then 8 s asks of a connector that is
+     ready: 14 asks), even while a connector that is not ready is still asked: past it the held changes are open chips, and the picture
+     arriving later moves them onto their boxes. waitFrom is when each picture's wait began, kept across redraws. */
+  var PICTURE_BOUND_MS = 0;
+  for (var pb = 0; pb < 14; pb++) PICTURE_BOUND_MS += Math.min(1000 * Math.pow(2, pb), 8000);
+  var waitFrom = {}, heldOpen = {};
+  function openHeld(view) {
+    if (view && view.v2 && view.chips && view.chips.openAll) view.chips = { open: view.chips.openAll, folded: view.chips.folded, caveats: view.chips.caveats, split: view.chips.split, openAll: view.chips.openAll };
+  }
+  function armRelease(rc, mine) {
+    if (heldOpen[rc.key]) return;
+    if (waitFrom[rc.key] === undefined) waitFrom[rc.key] = Date.now();
+    setTimeout(function () {
+      if (mine !== seq || heldOpen[rc.key]) return;
+      heldOpen[rc.key] = true; instant = true; render();
+    }, Math.max(0, PICTURE_BOUND_MS - (Date.now() - waitFrom[rc.key])));
+  }
   function waitForPicture(rc, mine, n, last) {
     var waiting = !!(last && last.waiting);
+    /* only a view with a change held back for its picture has anything to release */
+    if (waiting && n === 0 && last.v2 && last.chips && last.chips.openAll && last.chips.openAll.length > (last.chips.open || []).length) armRelease(rc, mine);
+    /* asked for a minute and a half with nothing to show: the person may judge the step without it */
+    if (n >= (waiting ? 3 : 14) && mine === seq && STOPS[cur]) { pendWaived = rc.key; stepShown(STOPS[cur].id); }
     /* The last ask is over: the panes say so in words, never a widget left waiting */
-    if (n >= (waiting ? WAIT_ASKS : 14)) { if (mine === seq) { viewCache[rc.key] = plainView(rc, waiting ? 'The connector was still not ready when CoCheck stopped asking. Reload the page to try again.' : 'The picture was still being drawn when CoCheck stopped asking. Reload the page to try again.'); instant = true; render(); } return; }
+    if (n >= (waiting ? WAIT_ASKS : 14)) { if (mine === seq) { delete waitFrom[rc.key]; delete heldOpen[rc.key]; viewCache[rc.key] = plainView(rc, waiting ? 'The connector was still not ready when CoCheck stopped asking. Reload the page to try again.' : 'The picture was still being drawn when CoCheck stopped asking. Reload the page to try again.'); keepChips(viewCache[rc.key], last); instant = true; render(); } return; }
     setTimeout(function () {
       if (mine !== seq) return;
       tryView(rc).then(function (v) {
@@ -1968,7 +2245,7 @@
           if (v.waiting && waiting && JSON.stringify(v.caveats) !== JSON.stringify(last.caveats)) { instant = true; render(); return; }
           return waitForPicture(rc, mine, v.waiting && !waiting ? 0 : n + 1, v);
         }
-        viewCache[rc.key] = v; instant = true; render();
+        delete waitFrom[rc.key]; delete heldOpen[rc.key]; viewCache[rc.key] = v; instant = true; render();
       }, function () { if (mine === seq) waitForPicture(rc, mine, n + 1, last); });
     }, waiting ? WAIT_EVERY_MS : Math.min(1000 * Math.pow(2, n), 8000));
   }
@@ -1980,7 +2257,7 @@
     n.textContent = '';
     n.hidden = !b;
     /* one plain line; the banner's full words are in the Details log */
-    if (b) n.textContent = typeof b === 'string' ? b : 'Nothing visible changed: both versions look the same.';
+    if (b) n.textContent = typeof b === 'string' ? b : VT.notOpenedSay(b) || 'Nothing visible changed: both versions look the same.';
   }
   /* the connector's issues: a small amber pill at the right end of the step header ("1 issue", "N issues") that opens the Details panel at its
      Issues group, where the sentences and "Copy fix prompt" are; the document's "and N more" stays in the stage. Issue words are outside data: text only, capped by VT.issuesOf.
@@ -2111,6 +2388,8 @@
   function linkScroll(a, b) {
     function mk(src, dst) {
       return function () {
+        /* a column put away goes to its top, which is nobody's scroll */
+        if (src.clientWidth === 0 || dst.clientWidth === 0) return;
         if (src._exp !== undefined && Math.abs(src.scrollTop - src._exp.t) <= 1.5 && Math.abs((src.scrollLeft || 0) - src._exp.l) <= 1.5) { src._exp = undefined; return; }
         src._exp = undefined; setPagePos(dst, pagePos(src)); pagedMoved();
       };
@@ -2138,7 +2417,7 @@
   }
   /* The render clears both panes before the new view arrives, so the place cannot be read at redraw time: every scroll of a column records it. */
   /* the label row's right end names the picture the strip rings: the one holding the current change, else the one at the top of a side's
-     column (one meaning, shown once: the close-up under the label row has no caption of its own). From the picture's own label; the side word
+     column (one meaning, shown once). From the picture's own label; the side word
      the label row already shows is not repeated ("Before, page 2 of 5" reads "Page 2 of 5") */
   function placeOf(label) {
     var t = String(label || '').replace(/^\s*(?:before|after)\s*[,:\u2013\u2014-]\s*/i, '');
@@ -2198,9 +2477,9 @@
   function goStep(i, ts, loud) {
     var t = ts[i]; if (!t) return;
     stepAt = i;
-    /* lay the close-up row and the ring out first: centring reads positions, and a row that changed height afterwards would move the box */
-    paintCloseUp(t.id); paintRing(t.id); fitColumns();
-    var linked = false, onPicture = boxZoom(t.nodes);
+    /* lay the ring out first: centring reads positions */
+    paintRing(t.id); fitColumns();
+    var linked = false, onPicture = onPictures(t.nodes);
     t.nodes.forEach(function (n) {
       var sc = scrollerOf(n); if (!sc) return;
       var isP = sc.classList && sc.classList.contains('pscroll');
@@ -2208,7 +2487,7 @@
       if (onPicture && n.parentNode && hasCls(n.parentNode, 'pagewrap')) centreIn(n, sc); else revealIn(n, sc);
     });
     /* a box in a picture column was centred inside it, and the column fits the window (fitColumns): the page itself stays where it is, so the
-       header and the close-up row never leave the screen. Anything else (a text line) still brings the page to it. */
+       header never leaves the screen. Anything else (a text line) still brings the page to it. */
     var first = t.nodes[0], inColumn = first && first.closest ? !!first.closest('.pscroll, .vw[data-pane]') : false;
     if (loud && first && !inColumn && first.getBoundingClientRect) {
       var r = first.getBoundingClientRect(), room = innerHeight - bottomInset() - 8;
@@ -2220,18 +2499,24 @@
   }
   function stepChange(dir) {
     var stage = $('stage'); if (!stage || stage.hidden) return false;
+    /* numbered changes: the next or the one before, in the order of the numbers, from wherever the person is. After the last one it stays there. */
+    if (CF.order.length && !regionCtx()) {
+      var at = CF.order.indexOf(CF.pinId !== null ? CF.pinId : CF.last), to = at < 0 ? (dir > 0 ? 0 : CF.order.length - 1) : at + dir;
+      if (to >= 0 && to < CF.order.length) { settleMove(); focusOn(CF.order[to], { reveal: true, open: MK ? MK.state().open : false }); } else if (CF.pinId === null && at >= 0) focusOn(CF.order[at], { reveal: true });
+      return true;
+    }
     var ts = stepTargets(); if (!ts.length) return false;
     var i = stepAt < 0 ? (dir > 0 ? 0 : ts.length - 1) : Math.max(0, Math.min(ts.length - 1, stepAt + dir));
     goStep(i, ts, true);
     return true;
   }
-  /* ---------- the stage: one pane for a subject that did not exist, open on the box (zoomed), the close-up row, the picture strip ----------
+  /* ---------- the stage: one pane for a subject that did not exist, open on the box (zoomed), the picture strip ----------
      Everything here reads the public fields of the document (boxes, picture width, height, page, label, group, order, changed) and the capture's
      own created/deleted kind, so any connector's pictures get it. Text and html panes keep their own behaviour. */
   var zoomNow = 1, zoomKey = null, openRow = -1;
   function resetStage() {
     [['lsb', 'Before'], ['lsa', 'After']].forEach(function (x) { var n = $(x[0]); if (n) n.textContent = x[1]; });
-    ['lnb', 'lna', 'cub', 'cua', 'stb', 'sta'].forEach(function (id) { var n = $(id); if (n) { n.textContent = ''; n.hidden = true; } });
+    ['lnb', 'lna', 'stb', 'sta'].forEach(function (id) { var n = $(id); if (n) { n.textContent = ''; n.hidden = true; } });
     setZoom(1, true);
   }
   /* the side that did not exist: the capture says the subject was created (no before) or deleted (no after), and that side has nothing to draw */
@@ -2267,110 +2552,91 @@
   }
   /* the zoom of both sides' pictures: a custom property the stage CSS multiplies the pictures' width by; 1 is fit-width */
   function setZoom(z, quiet) {
-    zoomNow = z > 1 ? z : 1;
+    zoomNow = z > 0 && Math.abs(z - 1) >= 0.005 ? z : 1;
     ['vb', 'va'].forEach(function (id) {
       var v = $(id); if (!v || !v.style) return;
-      if (zoomNow > 1) { v.style.setProperty('--z', String(zoomNow)); v.classList.add('zoomed'); }
+      if (zoomNow !== 1) { v.style.setProperty('--z', String(zoomNow)); v.classList.add('zoomed'); }
       else { if (v.style.removeProperty) v.style.removeProperty('--z'); v.classList.remove('zoomed'); }
     });
     if (!quiet) zoomKey = { key: drawnKey, z: zoomNow };
-    paintZoomCtl();
+    paintZoomCtl(); panCursor();
   }
-  /* ---------- the zoom control: Fit width / 100% / 200% in the label row of the side on show, for steps that have a picture ---------- */
+  /* ---------- the zoom control: a slider in the label row of the side on show, for steps that have a picture. Fit width is its middle and where every step opens ---------- */
   function zoomPics() {
     var out = [];
     ['vb', 'va'].forEach(function (id) { var v = $(id); if (v && v.querySelectorAll) Array.prototype.forEach.call(v.querySelectorAll('.pagewrap'), function (w) { out.push(w); }); });
     return out;
   }
-  /* the fit-width and own-pixel widths of the widest picture on show, measured at the current zoom and brought back to fit-width */
-  function zoomMeasure() {
-    var fitW = 0, picW = 0;
-    zoomPics().forEach(function (w) {
-      var r = w.getBoundingClientRect(), im = w.querySelector ? w.querySelector('img') : null;
-      if (!(r.width > 0)) return;
-      fitW = Math.max(fitW, r.width / zoomNow); picW = Math.max(picW, Number(im && im.getAttribute ? im.getAttribute('width') : 0) || 0);
-    });
-    return { fitW: fitW, picW: picW };
-  }
-  var zoomPick = null;
   function paintZoomCtl() {
     var c = $('zoomctl'); if (!c) return;
     var st = $('stage'), has = !!st && !st.hidden && zoomPics().length > 0;
     c.hidden = !has;
     if (!has) return;
     /* in the Before label row when only the Before side is on show */
-    var home = st.classList.contains('solo-before') ? $('lpb') : $('lpa');
+    var home = st.classList.contains('solo-before') || SPLIT.only === 'before' ? $('lpb') : $('lpa');
     if (home && home.parentNode && c.parentNode !== home.parentNode) home.parentNode.append(c);
-    var cur = zoomPick && Math.abs(zoomPick.z - zoomNow) < 0.001 ? zoomPick.mode : VT.zoomMode(zoomNow, zoomMeasure());
-    Array.prototype.forEach.call(c.querySelectorAll ? c.querySelectorAll('button') : [], function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-zoom') === cur ? 'true' : 'false'); });
+    var rg = $('zoomr'), val = $('zoomval');
+    if (rg) { rg.value = String(VT.zoomPos(zoomNow)); if (rg.style && rg.style.setProperty) rg.style.setProperty('--p', ((VT.zoomPos(zoomNow) + 100) / 2) + '%'); if (rg.setAttribute) rg.setAttribute('aria-valuetext', zoomNow === 1 ? 'Fit width' : VT.zoomText(zoomNow)); }
+    if (val) { val.textContent = VT.zoomText(zoomNow); val.setAttribute('aria-pressed', String(zoomNow === 1)); }
   }
-  /* zoom both sides to a choice and keep what the reviewer is looking at: the current change's box centred, else the scroll centre of each column */
-  function applyZoom(mode) {
-    var m = zoomMeasure(); if (!(m.fitW > 0)) return;
-    var z = VT.zoomTarget(mode, m), z0 = zoomNow;
-    if (Math.abs(z - z0) < 0.001) { zoomPick = { mode: mode, z: z }; setZoom(z); return; }
-    var hosts = [];
-    zoomPics().forEach(function (w) { var h = zoomHost(w); if (h && hosts.indexOf(h) < 0) hosts.push(h); });
-    var from = hosts.map(function (h) { return { h: h, x: h.scrollLeft, y: h.scrollTop, w: h.clientWidth, ht: h.clientHeight }; });
-    zoomPick = { mode: mode, z: z }; setZoom(z);
-    /* the column is not exactly proportional to z (scrollbars, borders): one correction so 100% really is one picture pixel a CSS pixel */
-    if (mode !== 'fit' && z > 1) {
-      var w = 0, want = (mode === '200' ? 2 : 1) * m.picW;
-      zoomPics().forEach(function (pw) { w = Math.max(w, pw.getBoundingClientRect().width); });
-      if (w > 0 && Math.abs(w - want) / want > 0.01) { z = Math.min(16, Math.max(1, Math.round(z * want / w * 100) / 100)); zoomPick = { mode: mode, z: z }; setZoom(z); }
-    }
-    var ts = stepAt >= 0 ? stepTargets() : [], t = ts[stepAt], nodes = t ? t.nodes.filter(function (n) { return n && n.parentNode && hasCls(n.parentNode, 'pagewrap') && n.getBoundingClientRect; }) : [];
-    if (nodes.length) {
-      var linked = false;
-      nodes.forEach(function (n) { var sc = zoomHost(n); if (!sc || (sc.classList && sc.classList.contains('pscroll') && linked)) return; if (sc.classList && sc.classList.contains('pscroll')) linked = true; centreIn(n, sc); });
-    } else from.forEach(function (f) { f.h.scrollLeft = VT.keepCentre(f.x, f.w, z0, z); f.h.scrollTop = VT.keepCentre(f.y, f.ht, z0, z); });
-    if (typeof layout === 'function' && curItems && curItems.length) layout(curItems);
+  /* Zoom both sides and keep in place what the reviewer is looking at: in each column the current change's box when it is on show, else the middle of the column, stays
+     exactly where it is on screen. */
+  function zoomTo(z) {
+    if (!(z > 0)) return; settleMove();
+    var t = stepAt >= 0 ? stepTargets()[stepAt] : null, nodes = t ? t.nodes : [], hosts = [], linked = false;
+    zoomPics().forEach(function (w) {
+      var h = zoomHost(w); if (!h || hosts.some(function (x) { return x.h === h; })) return;
+      var paged = hasCls(h, 'pscroll'); if (paged && linked) return; if (paged) linked = true;
+      var H = h.getBoundingClientRect(), x = H.left + h.clientWidth / 2, y = H.top + Math.min(h.clientHeight, H.height) / 2, wrap = null;
+      nodes.forEach(function (n) {
+        if (wrap || !n || !n.parentNode || !hasCls(n.parentNode, 'pagewrap') || zoomHost(n) !== h) return;
+        var b = n.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+        if (bx >= H.left && bx <= H.right && by >= H.top && by <= H.bottom) { wrap = n.parentNode; x = bx; y = by; }
+      });
+      if (!wrap) zoomPics().forEach(function (p) { if (zoomHost(p) !== h) return; var b = p.getBoundingClientRect(); if (!wrap || (y >= b.top && y <= b.bottom)) wrap = p; });
+      var W = wrap.getBoundingClientRect(); if (!(W.width > 0) || !(W.height > 0)) return;
+      hosts.push({ h: h, w: wrap, x: x, y: y, fx: (x - W.left) / W.width, fy: (y - W.top) / W.height });
+    });
+    setZoom(z);
+    hosts.forEach(function (o) { var W = o.w.getBoundingClientRect(); o.h.scrollLeft += W.left + o.fx * W.width - o.x; o.h.scrollTop += W.top + o.fy * W.height - o.y; });
+    if (curItems && curItems.length) layout(curItems);
+    cfRefresh();
   }
   (function wireZoom() {
-    var c = $('zoomctl'); if (!c) return;
-    Array.prototype.forEach.call(c.querySelectorAll ? c.querySelectorAll('button') : [], function (b) { b.addEventListener('click', function () { applyZoom(b.getAttribute('data-zoom')); }); });
+    var c = $('zoomctl'), rg = $('zoomr'), drag = false; if (!c) return;
+    Array.prototype.forEach.call(c.querySelectorAll ? c.querySelectorAll('button') : [], function (b) { b.addEventListener('click', function () { zoomCmd(b.getAttribute('data-zoom')); }); });
+    if (!rg) return;
+    rg.addEventListener('pointerdown', function () { drag = true; });
+    rg.addEventListener('input', function () { zoomTo(VT.zoomAt(rg.value)); });
+    /* after a drag the keyboard goes back to the page (N, B, P and the arrows); a slider reached with Tab keeps it */
+    rg.addEventListener('change', function () { if (drag && rg.blur) rg.blur(); drag = false; });
   })();
+  function zoomCmd(cmd) { var z = cmd === 'fit' ? 1 : VT.zoomStep(zoomNow, cmd === 'in' ? 1 : -1); if (z) zoomTo(z); }
   function zoomKeyed(e) {
     var cmd = VT.zoomShortcut(e), c = $('zoomctl'); if (!cmd || !c || c.hidden) return false;
-    var m = zoomMeasure(), to = cmd === 'fit' ? 'fit' : VT.zoomStep(zoomNow, cmd === 'in' ? 1 : -1, m);
-    if (to) applyZoom(to);
+    zoomCmd(cmd);
     return true;
   }
-  /* Zoom so the change's boxes fill a sensible part of the pane: measured at the current zoom, brought back to fit-width, the larger box of the two
-     sides decides. Only boxes on a picture zoom; false when there is none to measure (a text line, a box on a hidden tab). */
-  function boxZoom(nodes) {
-    var pics = (nodes || []).filter(function (n) { return n && n.parentNode && hasCls(n.parentNode, 'pagewrap') && n.getBoundingClientRect; });
-    if (!pics.length) return false;
-    var z0 = zoomNow, bw = 0, bh = 0, fitW = 0, picW = 0, paneW = 0;
-    pics.forEach(function (n) {
-      var r = n.getBoundingClientRect(), pw = n.parentNode.getBoundingClientRect(), im = n.parentNode.querySelector ? n.parentNode.querySelector('img') : null, host = zoomHost(n);
-      if (!(r.width > 0) || !(pw.width > 0)) return;
-      bw = Math.max(bw, r.width / z0); bh = Math.max(bh, r.height / z0); fitW = Math.max(fitW, pw.width / z0);
-      picW = Math.max(picW, Number(im && im.getAttribute ? im.getAttribute('width') : 0) || 0);
-      paneW = Math.max(paneW, host ? host.clientWidth : 0);
-    });
-    if (!(bw > 0) || !(paneW > 0)) return false;
-    var host0 = zoomHost(pics[0]), paneH = host0 && host0.clientHeight > 0 ? host0.clientHeight : Math.min((window.innerHeight || 900) * 0.8, 920);
-    setZoom(VT.zoomFor({ boxW: bw, boxH: bh, paneW: paneW, paneH: paneH, fitW: fitW, picW: picW }));
-    return true;
-  }
+  /* whether a change's boxes sit on a picture (they are then centred in its column). The zoom is the reviewer's: every step opens at Fit width, and stepping from change to change keeps it. */
+  function onPictures(nodes) { return (nodes || []).some(function (n) { return n && n.parentNode && hasCls(n.parentNode, 'pagewrap') && n.getBoundingClientRect; }); }
   /* the box a picture zooms in: its page column, or (one picture per side, on tabs) the pane view itself */
   function zoomHost(n) {
     var sc = n.closest ? n.closest('.pscroll') : null;
     if (sc) return sc;
     return n.closest ? n.closest('.vw[data-pane]') : null;
   }
-  /* The picture columns are as tall as the window leaves them under the header, the label row and the close-up row, above the strip and the
+  /* The picture columns are as tall as the window leaves them under the header and the label row, above the strip and the
      docked bar (--colh on the stage; at least 240 px, at most the old cap), so stepping scrolls inside a column and the page stays still. */
   var COL_MIN = 240, COL_MAX = 920;
   function fitColumns() {
     var st = $('stage'); if (!st || !st.style || typeof st.style.setProperty !== 'function') return;
     var sc = null;
-    ['after', 'before'].forEach(function (side) { var p = pscrolls[side]; if (!sc && p && p.isConnected !== false && p.getBoundingClientRect) sc = p; });
-    if (!sc && st.querySelector) sc = st.querySelector('.vw[data-pane]');
+    var first = SPLIT && SPLIT.only === 'before' ? ['before', 'after'] : ['after', 'before'];
+    first.forEach(function (side) { var p = pscrolls[side]; if (!sc && p && p.isConnected !== false && p.getBoundingClientRect) sc = p; });
+    if (!sc && st.querySelector) sc = st.querySelector((first[0] === 'before' ? '#vb' : '#va') + ' .vw[data-pane]:not([hidden])') || st.querySelector('#va .vw[data-pane]:not([hidden])') || st.querySelector('.vw[data-pane]:not([hidden])') || st.querySelector('.vw[data-pane]');
     if (!sc || !sc.getBoundingClientRect || st.hidden) { if (typeof st.style.removeProperty === 'function') st.style.removeProperty('--colh'); return; }
     var top = sc.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0), room = (window.innerHeight || 900) - top - bottomInset() - 12;
-    st.style.setProperty('--colh', Math.round(Math.max(COL_MIN, Math.min(COL_MAX, room))) + 'px');
+    st.style.setProperty('--colh', Math.round(Math.max(COL_MIN, Math.min(COL_MAX, room))) + 'px'); panCursor();
   }
   if (typeof addEventListener === 'function') addEventListener('resize', function () { fitColumns(); });
   /* what covers the window's foot: the docked bar (64 px) and the picture strip stuck above it */
@@ -2386,66 +2652,6 @@
     if (!(bottom > top)) { top = s.top; bottom = s.bottom; }
     sc.scrollTop += (r.top + r.height / 2) - (top + bottom) / 2;
     if (sc.scrollWidth > sc.clientWidth + 1) sc.scrollLeft += (r.left + r.width / 2) - (s.left + s.width / 2);
-  }
-  /* The close-up row: Before and After crops of the connector's own picture around the current change, enlarged to the column width (image
-     pictures with a box only; VT.closeUp decides when it would not help). The picture is scaled and clipped, never drawn over; the change box sits on it. */
-  function paintCloseUp(id) {
-    var cub = $('cub'), cua = $('cua');
-    if (!cub || !cua) return;
-    [cub, cua].forEach(function (n) { n.textContent = ''; n.hidden = true; n.classList.remove('fx'); });
-    var v = stepView; if (!v || !id || !v.changeFirst) return;
-    var st = $('stage'), shown = st && st.classList.contains('solo-before') ? $('pb') : $('pa');
-    var colW = shown && typeof shown.clientWidth === 'number' ? shown.clientWidth : 0, maxH = Math.min(360, (window.innerHeight || 900) * 0.4);
-    var plan = VT.closeUpPlan(v, id);
-    /* the row keeps one height across the changes of the step (the tallest close-up; a shorter one shows more of the picture around it), so the pictures below do not move as the reviewer steps */
-    var rowH = VT.rowHeight(v, stepTargets().map(function (x) { return x.id; }).concat([id]), colW, maxH), cu = plan ? VT.closeUp(plan, colW, maxH, rowH) : null;
-    if (rowH > 0) [cub, cua].forEach(function (n) { n.style.setProperty('--cuh', Math.ceil(rowH) + 'px'); n.classList.add('fx'); n.hidden = false; });
-    if (!cu) {
-      /* a change with no close-up on a step whose others have one: a quiet well the row's height says why, so the pictures below stay put
-         and the row never reads as a blank gap. The words show once, in the After column (or the one column on show). */
-      if (rowH > 0) {
-        var solo = st && (st.classList.contains('solo-before') || st.classList.contains('solo-after')), only = shown === $('pb') ? cub : cua;
-        var words = plan ? 'This change is shown in full below' : 'This change isn’t shown in the pictures';
-        [cub, cua].forEach(function (n) {
-          if (solo && n !== only) { n.hidden = true; return; }
-          var well = el('div', { class: 'cucell none' });
-          well.style.height = Math.ceil(rowH) + 'px';
-          if (n === only) well.append(el('span', { class: 'cunone' }, words)); else well.setAttribute('aria-hidden', 'true');
-          n.append(well);
-        });
-      }
-      return;
-    }
-    var it = (v.items || []).filter(function (x) { return x.id === id; })[0];
-    /* the boxes as the pages draw them (drawBoxes: a change's touching boxes as one, neighbours' edges kept apart), so the close-up matches */
-    var pics = {}; ['before', 'after'].forEach(function (s) { (v[s] || []).forEach(function (pp) { if (pp && pp.picture && pp.picture.width > 0 && pp.picture.height > 0) pics[pp.id] = { w: pp.picture.width, h: pp.picture.height }; }); });
-    var drawn = drawnBoxes(v.items || [], function (pid) { return pics[pid] || null; });
-    ['before', 'after'].forEach(function (side) {
-      var c = cu[side], box = side === 'before' ? cub : cua, other = cu[side === 'before' ? 'after' : 'before'];
-      if (!c) {
-        /* the one crop alone: the other column keeps the row's height, empty, so the full pictures below stay level */
-        if (other && !st.classList.contains('solo-' + (side === 'before' ? 'after' : 'before'))) { var gap = el('div', { class: 'cucell blank', 'aria-hidden': 'true' }); gap.style.aspectRatio = other.w + ' / ' + other.h; box.append(gap); box.hidden = false; }
-        return;
-      }
-      var p = c.pane.picture, W = p.width, H = p.height, name = VT.pictureName(c.pane);
-      var cell = el('div', { class: 'cucell', 'data-change': id, 'data-pane': c.pane.id, role: 'img', 'aria-label': 'Close-up' + (name ? ' of ' + name : '') });
-      cell.style.aspectRatio = c.w + ' / ' + c.h;
-      var pic = el('div', { class: 'cupic' });
-      pic.style.width = (100 * W / c.w) + '%'; pic.style.height = (100 * H / c.h) + '%';
-      pic.style.left = (-100 * c.x / c.w) + '%'; pic.style.top = (-100 * c.y / c.h) + '%';
-      pic.append(el('img', { src: previewUrl(p.sha, p.page, p.cpic), alt: '', width: W, height: H }));
-      if (c.boxed && it) (it.boxes || []).forEach(function (b) {
-        if (b.side !== side || b.pane !== c.pane.id || !b.rect) return;
-        var pb = drawn.has(b) ? drawn.get(b) : VT.padBox(b.rect, W, H); if (!pb) return;
-        var bx = el('div', { class: 'cubx' });
-        bx.style.left = pb.left + '%'; bx.style.top = pb.top + '%'; bx.style.width = pb.width + '%'; bx.style.height = pb.height + '%';
-        pic.append(bx);
-      });
-      cell.append(pic);
-      /* no caption: the label row above names this picture (showPlace follows the current change), so its number shows once */
-      box.append(cell);
-      box.hidden = false;
-    });
   }
   /* The picture strip under a side's pictures: a thumbnail per image picture, a numbered chip for anything else, a dot on every picture with a
      box or `changed`, the picture at the top of the column ringed. A click scrolls the column there (the other column follows). One picture: no strip. */
@@ -2465,16 +2671,342 @@
   }
   /* the picture each side's strip rings: the one holding the current change (null: the picture at the top of the column) */
   var ringPane = { before: null, after: null };
+  /* per side, the picture a change's first box sits on; a side with no box takes the mate of the other side's picture (VT.mateOf), else null */
+  function paneOfChange(view, id) {
+    var it = ((view && view.items) || []).filter(function (x) { return x && x.id === id; })[0], out = { before: null, after: null };
+    if (!it) return null;
+    var pics = { before: {}, after: {} };
+    ['before', 'after'].forEach(function (side) { (view[side] || []).forEach(function (p) { if (p && p.picture && !p.absent) pics[side][p.id] = p; }); });
+    ['before', 'after'].forEach(function (side) {
+      (it.boxes || []).forEach(function (b) { if (!out[side] && b && b.side === side && pics[side][b.pane]) out[side] = pics[side][b.pane]; });
+    });
+    ['before', 'after'].forEach(function (side) {
+      var other = out[side === 'before' ? 'after' : 'before'];
+      if (!out[side] && other) out[side] = VT.mateOf(other, (view[side] || []).filter(function (p) { return p && p.picture && !p.absent; }));
+    });
+    return out.before || out.after ? out : null;
+  }
   function paintRing(id) {
-    var plan = stepView && id ? VT.closeUpPlan(stepView, id) : null;
-    ['before', 'after'].forEach(function (side) { ringPane[side] = plan && plan[side] ? plan[side].pane.id : null; showPlace(side); if (ringPane[side]) ringStrip(side, 0); });
+    var plan = stepView && id ? paneOfChange(stepView, id) : null;
+    ['before', 'after'].forEach(function (side) { ringPane[side] = plan && plan[side] ? plan[side].id : null; showPlace(side); if (ringPane[side]) ringStrip(side, 0); });
   }
   function ringStrip(side, at) {
     var out = $(side === 'after' ? 'sta' : 'stb'); if (!out || !out.children) return;
     if (ringPane[side]) Array.prototype.forEach.call(out.children, function (b, k) { if (b.getAttribute && b.getAttribute('data-pane') === ringPane[side]) at = k; });
     Array.prototype.forEach.call(out.children, function (b, k) { if (b && b.classList) { if (k === at) b.classList.add('on'); else b.classList.remove('on'); } });
+    var b = out.children[at]; if (b && out.scrollHeight > out.clientHeight + 1 && typeof b.offsetTop === 'number') { if (b.offsetTop < out.scrollTop || b.offsetTop + b.offsetHeight > out.scrollTop + out.clientHeight) out.scrollTop = b.offsetTop - 8; }
   }
   window.CoCheckStage = { at: function () { var ts = stepTargets(); return { change: stepAt >= 0 && ts[stepAt] ? ts[stepAt].id : null, row: openRow, zoom: zoomNow }; }, step: function (d) { return stepChange(d); } };
+  /* ---------- after first: a step with pictures on both sides opens on the after alone; the before opens beside it on a click ----------
+     AF: this step is drawn that way (change-first, a picture on both sides, no created or deleted subject). SPLIT.open: the before column is on show.
+     The step resets to the after alone whenever another step is drawn, unless the setting opens every pictured step side by side (SBS). */
+  var AF = false, SPLIT = { open: false, only: null, fresh: true, moving: false, geo: null, rec: null }, SBS = false, splitStop = null;
+  function hasPicture(list) { return (list || []).some(function (p) { return p && p.picture && !p.absent; }); }
+  function paintSplit() {
+    var st = $('stage'), col = $('colb'); if (!st) return;
+    st.classList.remove('afterfirst'); st.classList.remove('split'); st.classList.remove('onlybefore'); if (!AF || !SPLIT.open) SPLIT.only = null;
+    if (col) col.hidden = false;
+    if (AF) {
+      st.classList.add('afterfirst'); if (SPLIT.open) st.classList.add('split');
+      if (col) col.hidden = !SPLIT.open; if (SPLIT.only) st.classList.add('onlybefore');
+    }
+    paintSolo(); paintBeforeCount(); if (CF.order.length) rove(CF.pinId);
+  }
+  /* the button by each side's name: that side alone, or both again */
+  function paintSolo() {
+    [['xpb', 'before'], ['xpa', 'after']].forEach(function (x) {
+      var b = $(x[0]), on = SPLIT.only === x[1]; if (!b || !b.setAttribute) return; var say = on ? 'Show both sides' : x[1] === 'before' ? 'Before only' : 'After only';
+      b.hidden = !(AF && SPLIT.open); b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', say); b.title = say + ' (double-click the page)';
+    });
+    paintZoomCtl();
+  }
+  /* the small "Before" button by the After label, while the before is not on show: it opens the two sides with nothing in focus. The notes drawn on the before are counted on it */
+  function paintBeforeCount() {
+    var n = $('lbn'), c = $('lbnc'); if (!n) return;
+    var st = STOPS[cur], k = 0, on = AF && !SPLIT.open;
+    if (on && st && st.change) NOTES.forEach(function (x) { if (x.region && x.region.change === st.change.key && x.region.side === 'before') k++; });
+    n.hidden = !on; if (c) { c.textContent = k ? String(k) : ''; c.hidden = !k; }
+    if (n.setAttribute) n.setAttribute('aria-label', 'Show the before' + (k ? ', ' + k + (k === 1 ? ' note' : ' notes') + ' on it' : ''));
+  }
+  /* ---------- three levels ----------
+     The after alone; both sides clear; one change in focus, everything else behind the frost. CF.pinId is the change in focus, SPLIT.open the before column. Each way back takes
+     one step: the opened chip, the frost, the before. marks.js draws all of it; with no pictures there is nothing to focus and a step's chips open in place. */
+  function afterHosts() { return hostsOf('va'); }
+  function hostsOf(id) { var v = $(id), out = []; if (v && v.querySelectorAll) Array.prototype.forEach.call(v.querySelectorAll('.pagewrap'), function (w) { var h = zoomHost(w); if (h && out.indexOf(h) < 0 && h.clientWidth > 0) out.push(h); }); return out; }
+  /* the part of a column on screen, above the docked bar */
+  function hostView(h) { var r = h.getBoundingClientRect(); return { top: Math.max(r.top, 0), bottom: Math.min(r.bottom, (window.innerHeight || r.bottom) - bottomInset()), left: r.left, right: r.left + h.clientWidth }; }
+  function onShow(n) {
+    var h = n && n.getBoundingClientRect ? zoomHost(n) : null; if (!h) return false;
+    var v = hostView(h), r = n.getBoundingClientRect(), y = r.top + r.height / 2, x = r.left + r.width / 2;
+    return r.width > 0 && x >= v.left && x <= v.right && y >= v.top && y <= v.bottom;
+  }
+  function boxOn(it, side) { var l = it ? it.boxes.filter(function (b) { return b.getAttribute('data-side') === side && zoomHost(b); }) : []; /* a place on a page tab that is not showing is no place to go */ l = l.filter(function (b) { return !(b.closest && b.closest('.vw[hidden]')); }); return l.filter(onShow)[0] || l[0] || null; }
+  /* the picture at the top of the after's column, for a move that starts from no change */
+  function pageInView() {
+    var v = $('va'), out = null; if (!v || !v.querySelectorAll) return null;
+    Array.prototype.forEach.call(v.querySelectorAll('.pagewrap'), function (w) { if (out || !(w.clientWidth > 0)) return; var h = zoomHost(w), r = w.getBoundingClientRect(); if (h && r.bottom > hostView(h).top + 1) out = w; });
+    return out;
+  }
+  /* bring a change on show on both sides: a place already in sight stays where it is */
+  function reveal(it) {
+    var a = boxOn(it, 'after'), b = boxOn(it, 'before'), m = a || b; if (!m) return;
+    if (!onShow(m)) centreIn(m, zoomHost(m));
+    if (a && b && SPLIT.open) { alignColumns(zoomHost(a)); if (!onShow(b) && onShow(a)) { /* the two sides keep the same rows: the other place may be off screen */ } }
+  }
+  /* the other column goes to the same place as `h` at once (the scroll link does it a frame later) */
+  function mateHost(h) {
+    if (!h) return null;
+    if (hasCls(h, 'pscroll')) return h === pscrolls.after ? pscrolls.before : pscrolls.after;
+    return h.flatMate || null;
+  }
+  function alignColumns(h) {
+    var m = mateHost(h); if (!m || !(m.clientWidth > 0)) return;
+    if (hasCls(h, 'pscroll')) setPagePos(m, pagePos(h)); else flatTo(m, h);
+  }
+  function flatTo(m, h) { var t = m.scrollTop, l = m.scrollLeft; m.scrollTop = h.scrollTop; m.scrollLeft = h.scrollLeft; m.flatExp = Math.abs(m.scrollTop - t) >= 0.5 || Math.abs(m.scrollLeft - l) >= 0.5 ? { t: m.scrollTop, l: m.scrollLeft } : undefined; }
+  /* one picture a side (no page column): the two scroll together, row for row */
+  function linkFlat() {
+    var va = $('va'), vb = $('vb'); if (!va || !vb || !va.querySelectorAll) return;
+    Array.prototype.forEach.call(va.querySelectorAll('.vw[data-pane]'), function (a) {
+      if (a.closest('.pscroll') || a.flatMate) return; var key = paneKey({ id: a.getAttribute('data-pane') }), b = null;
+      Array.prototype.forEach.call(vb.querySelectorAll('.vw[data-pane]'), function (x) { if (paneKey({ id: x.getAttribute('data-pane') }) === key) b = x; });
+      if (!b || !a.querySelector('.pagewrap') || !b.querySelector('.pagewrap')) return;
+      a.flatMate = b; b.flatMate = a;
+      [[a, b], [b, a]].forEach(function (p) { p[0].addEventListener('scroll', function () {
+        var e = p[0].flatExp; p[0].flatExp = undefined; if (e && Math.abs(e.t - p[0].scrollTop) <= 1.5 && Math.abs(e.l - p[0].scrollLeft) <= 1.5) return;
+        if (SPLIT.moving || !(p[1].clientWidth > 0) || !(p[0].clientWidth > 0)) return; flatTo(p[1], p[0]); pagedMoved();
+      }, { passive: true }); });
+    });
+  }
+  /* any move under way ends now, where it was going */
+  function settleMove() { if (MK) MK.settle(); }
+  function stacked() { var open = SPLIT.open; if (!open) lay(true); var b = $('colb'), a = $('pa'), up = b.getBoundingClientRect().right > a.getBoundingClientRect().left; if (!open) lay(false); return up; }
+  /* The move between one column and two. Both ends are laid out and measured, then the two-column layout is drawn all the way, the after's pane carried from its place in one
+     layout to its place in the other: p is 0 at one column, 1 at two. */
+  function lay(open) { SPLIT.open = open; paintSplit(); fitColumns(); }
+  function carry(ref, R0, R1, left0, side) {
+    var mine = side === 'before', pa = $(mine ? 'pb' : 'pa'), b = mine ? $('pa').parentNode : $('colb'), ls = $(mine ? 'lsb' : 'lsa'), q = pa.getBoundingClientRect(), k = R1.width > 0 ? R0.width / R1.width : 1, dx = R0.left - R1.left, dy = R0.top - R1.top, ld = left0 - q.left;
+    pa.style.transformOrigin = (R1.left - q.left) + 'px ' + (R1.top - q.top) + 'px';
+    return { side: side || 'after', k: function (p) { return k + (1 - k) * p; }, step: function (p) {
+      var u = 1 - p; pa.style.transform = 'translate(' + (dx * u) + 'px,' + (dy * u) + 'px) scale(' + (k + (1 - k) * p) + ')';
+      if (ls) ls.style.transform = 'translateX(' + (ld * u) + 'px)'; if (b) b.style.opacity = String(Math.max(0, Math.min(1, (p - 0.35) / 0.5)));
+    } };
+  }
+  function carried() { ['pa', 'pb'].forEach(function (k) { var n = $(k); if (n) { n.style.transform = ''; n.style.transformOrigin = ''; } }); ['lsa', 'lsb'].forEach(function (k) { if ($(k)) $(k).style.transform = ''; }); [$('colb'), $('pa') && $('pa').parentNode].forEach(function (n) { if (n && n.style) n.style.opacity = ''; }); SPLIT.moving = false; SPLIT.geo = null; $('stage').classList.remove('moving'); paintMarks(); }
+  var SPLIT_MS = 440;
+  /* `start` runs with the two columns in place, before anything moves */
+  function openColumns(it, node, at, start) {
+    if (!AF || SPLIT.open) return;
+    var ref = node && node.getAttribute('data-side') === 'after' ? node : boxOn(it, 'after');
+    if (ref && !onShow(ref)) centreIn(ref, zoomHost(ref));
+    ref = ref || pageInView(); var host = ref ? zoomHost(ref) : null, pa = $('pa');
+    if (!host || !pa || !pa.getBoundingClientRect) { lay(true); if (it) reveal(it); if (start) start(false); return; }
+    /* a narrow window puts the before above the after: nothing glides, and each column goes to the change */
+    if (stacked()) { lay(true); if (it) { var m = boxOn(it, 'after') || boxOn(it, 'before'); if (m) { centreIn(m, zoomHost(m)); alignColumns(zoomHost(m)); } } else alignColumns(host); if (start) start(false); return; }
+    var R0 = ref.getBoundingClientRect(), left0 = pa.getBoundingClientRect().left, rec = SPLIT.rec = { key: drawnKey, z: zoomNow, top: host.scrollTop, left: host.scrollLeft, win: window.scrollY || 0 };
+    lay(true); window.scrollTo(window.scrollX || 0, rec.win);
+    /* the place keeps its height on screen, and lands under the pointer or as near as the column allows */
+    var r = ref.getBoundingClientRect(), hr = host.getBoundingClientRect(); host.scrollTop += r.top - R0.top;
+    if (zoomNow > 1.001) host.scrollLeft += r.left - anchorLeft({ boxL: R0.left, w: r.width }, hr, host.clientWidth, at || {}); else host.scrollLeft = 0;
+    /* a change that only the before shows: the columns go to it */
+    var b = it && !boxOn(it, 'after') ? boxOn(it, 'before') : null; alignColumns(host); if (b && !onShow(b)) { centreIn(b, zoomHost(b)); alignColumns(zoomHost(b)); }
+    rec.endTop = host.scrollTop; rec.endLeft = host.scrollLeft;
+    SPLIT.geo = carry(ref, R0, ref.getBoundingClientRect(), left0); SPLIT.moving = true; $('stage').classList.add('moving');
+    if (start) start(true);
+    if (MK) MK.glide(SPLIT.geo, 0, 1, SPLIT_MS, carried); else carried();
+  }
+  /* back to the after alone: the change in focus leaves with the before */
+  /* What the person is looking at, kept through a change of layout: a point of the page (`at` on screen, else the middle of the column) that stays at the same height on screen and the same
+     share of the column's width. hold() takes it, put() gives it to a page in the new layout: the same one, or its partner on the other side */
+  function hold(w, at) {
+    var h = zoomHost(w), H = h.getBoundingClientRect(), v = hostView(h), r = w.getBoundingClientRect(), x = at && at.x >= H.left && at.x <= H.right ? at.x : H.left + h.clientWidth / 2, y = at && at.y >= v.top && at.y <= v.bottom ? at.y : (v.top + Math.min(v.bottom, r.bottom)) / 2;
+    return { fx: (x - r.left) / r.width, fy: (y - r.top) / r.height, rx: (x - H.left) / h.clientWidth, y: y };
+  }
+  function put(w, p) { var h = zoomHost(w), r = w.getBoundingClientRect(), H = h.getBoundingClientRect(); h.scrollTop += r.top + p.fy * r.height - p.y; h.scrollLeft += r.left + p.fx * r.width - (H.left + p.rx * h.clientWidth); }
+  /* the page that goes with this one on the other side */
+  function mateWrap(w, id) { var v = w.closest('.vw[data-pane]'), key = v ? paneKey({ id: v.getAttribute('data-pane') }) : null, out = null, o = $(id); if (o && o.querySelectorAll) Array.prototype.forEach.call(o.querySelectorAll('.vw[data-pane]'), function (x) { if (!out && paneKey({ id: x.getAttribute('data-pane') }) === key) out = x.querySelector('.pagewrap'); }); return out; }
+  function closeSplit(at) {
+    if (!SPLIT.open || !AF) return; at = at && typeof at.x === 'number' ? at : null;
+    if (SPLIT.moving && SPLIT.geo && SPLIT.geo.side === 'before') settleMove();
+    if (SPLIT.only) { var bw = pageTop('vb'), bp = bw ? hold(bw, at) : null; settleMove(); lay(false); var aw = bw ? mateWrap(bw, 'va') : null; if (aw && aw.clientWidth > 0) put(aw, bp); if (MK) MK.paint(); paintMarks(); return; }
+    var id = CF.pinId; dropFocus(SPLIT_MS);
+    var done = function () { var h = SPLIT.host, t = SPLIT.rest; carried(); lay(false); if (h && t) { h.scrollTop = t.top; h.scrollLeft = t.left; window.scrollTo(window.scrollX || 0, t.win); } SPLIT.rec = null; if (MK) MK.paint(); paintMarks(); if (curItems && curItems.length) layout(curItems); };
+    /* pressed while it was still opening: it turns round where it is */
+    if (SPLIT.moving && SPLIT.geo && SPLIT.geo.side === 'after' && MK && SPLIT.rec) { SPLIT.host = hostOfRec(); SPLIT.rest = SPLIT.rec; MK.glide(SPLIT.geo, MK.progress(), 0, Math.max(120, SPLIT_MS * MK.progress()), done); return; }
+    settleMove(); var it = id !== null ? CF.items[id] : null, n = it ? boxOn(it, 'after') : null, w = n && onShow(n) ? n.parentNode : pageInView(), host = w ? zoomHost(w) : null, rec = SPLIT.rec, mate = mateHost(host);
+    if (!host) { SPLIT.host = null; done(); return; }
+    /* what stays put: the point pressed, else the change that was in focus, else the middle of the view */
+    var nb = n && onShow(n) ? n.getBoundingClientRect() : null, keep = hold(w, at || (nb ? { x: nb.left + nb.width / 2, y: nb.top + nb.height / 2 } : null)), one = stacked();
+    var was = { t: host.scrollTop, l: host.scrollLeft, mt: mate ? mate.scrollTop : 0, ml: mate ? mate.scrollLeft : 0 }, win = window.scrollY || 0;
+    lay(false); window.scrollTo(window.scrollX || 0, rec ? rec.win : win);
+    /* nothing scrolled, zoomed or pointed at since it opened: exactly where it was */
+    if (!at && rec && rec.key === drawnKey && rec.z === zoomNow && Math.abs(rec.endTop - was.t) < 2 && Math.abs(rec.endLeft - was.l) < 2) { host.scrollTop = rec.top; host.scrollLeft = rec.left; } else put(w, keep);
+    var R0 = w.getBoundingClientRect(), left0 = $('pa').getBoundingClientRect().left; SPLIT.host = host; SPLIT.rest = { top: host.scrollTop, left: host.scrollLeft, win: window.scrollY || 0 };
+    if (one) { done(); return; }
+    lay(true); window.scrollTo(window.scrollX || 0, win); host.scrollTop = was.t; host.scrollLeft = was.l; if (mate) { mate.scrollTop = was.mt; mate.scrollLeft = was.ml; }
+    SPLIT.geo = carry(w, R0, w.getBoundingClientRect(), left0); SPLIT.moving = true; $('stage').classList.add('moving');
+    if (MK) MK.glide(SPLIT.geo, 1, 0, SPLIT_MS, done); else done();
+  }
+  /* ---------- one side alone ----------
+     The after alone is where a step opens (SPLIT.open false). The before alone is SPLIT.only: the after is put away. One move carries the before between its half and the whole width, and a
+     second press while it runs turns it round where it is (SPLIT.way: 'only' or 'both') */
+  function only(on) { SPLIT.only = on ? 'before' : null; paintSplit(); fitColumns(); }
+  function pageTop(id) { var v = $(id), out = null; if (v && v.querySelectorAll) Array.prototype.forEach.call(v.querySelectorAll('.pagewrap'), function (w) { if (out || !(w.clientWidth > 0)) return; var h = zoomHost(w), r = w.getBoundingClientRect(); if (h && r.bottom > hostView(h).top + 1) out = w; }); return out; }
+  function runSide(w, ends, way, from, start) {
+    SPLIT.geo = carry(w, ends.R0, w.getBoundingClientRect(), ends.left0, 'before'); SPLIT.ends = ends; SPLIT.rec = null; SPLIT.moving = true; $('stage').classList.add('moving'); if (start) start(true); goSide(way, from);
+  }
+  function goSide(way, from) {
+    var e = SPLIT.ends, g = SPLIT.geo, h = e.h; SPLIT.way = way;
+    var done = way === 'both' ? function () { carried(); paintMarks(); } : function () { carried(); only(true); h.scrollTop = e.t; h.scrollLeft = e.l; if (MK) MK.paint(); paintMarks(); };
+    if (MK) MK.glide(g, from, way === 'both' ? 1 : 0, Math.max(140, SPLIT_MS * (way === 'both' ? 1 - from : from)), done); else done();
+  }
+  /* true when a move of the before was under way, now turned round */
+  function turnSide() { if (!SPLIT.moving || !SPLIT.geo || SPLIT.geo.side !== 'before' || !MK) return false; goSide(SPLIT.way === 'both' ? 'only' : 'both', MK.progress()); return true; }
+  function sideAlone(side, at) {
+    if (turnSide()) return; if (!AF || !SPLIT.open || SPLIT.only) return; if (side === 'after') { closeSplit(at); return; }
+    settleMove(); dropFocus(SPLIT_MS); var w = pageTop('vb'), h = w ? zoomHost(w) : null; if (!h) { only(true); return; }
+    var p = hold(w, at), one = stacked(), was = { t: h.scrollTop, l: h.scrollLeft }; only(true); put(w, p); if (one) { if (MK) MK.paint(); paintMarks(); return; }
+    var ends = { h: h, R0: w.getBoundingClientRect(), left0: $('pb').getBoundingClientRect().left, t: h.scrollTop, l: h.scrollLeft };
+    only(false); h.scrollTop = was.t; h.scrollLeft = was.l; alignColumns(h); runSide(w, ends, 'only', 1);
+  }
+  /* both sides again, from the before alone. `start` runs with both in place, before anything moves */
+  function bothSides(start, at) {
+    if (!start && turnSide()) return; if (!SPLIT.only) return; settleMove(); var w = pageTop('vb'), h = w ? zoomHost(w) : null;
+    if (!h) { only(false); if (start) start(false); return; }
+    var p = hold(w, at), ends = { h: h, R0: w.getBoundingClientRect(), left0: $('pb').getBoundingClientRect().left, t: h.scrollTop, l: h.scrollLeft }; only(false); put(w, p); alignColumns(h);
+    if (stacked()) { if (start) start(false); if (MK) MK.paint(); paintMarks(); return; }
+    runSide(w, ends, 'both', 0, start);
+  }
+  function hostOfRec() { return afterHosts()[0] || null; }
+  /* where the box's left edge goes in the new column: as it was when it still fits there and under the pointer, else the least distance that does */
+  function anchorLeft(rec, hr, hw, at) {
+    var lo = hr.left, hi = Math.max(lo, hr.left + hw - rec.w);
+    if (at.x >= rec.boxL && at.x <= rec.boxL + rec.w && at.x >= hr.left && at.x <= hr.left + hw) { lo = Math.max(lo, at.x - rec.w); hi = Math.min(hi, at.x); }
+    return Math.max(lo, Math.min(hi, rec.boxL));
+  }
+  /* the before beside the after, both clear */
+  function openSplit() { if (AF && !SPLIT.open) { settleMove(); openColumns(null, null, null, null); if (MK) MK.pulse('before'); } }
+  /* a change on a page tab that is not showing: both sides go to its tab first. One that also has a place on the tab on show stays there */
+  function showTab(it, node) {
+    var plan = curPlan; if (!plan || plan.keys.length < 2 || !it.boxes.length) return;
+    var keyOf = function (b) { var v = b.closest ? b.closest('.vw[data-pane]') : null; return v ? paneKey({ id: v.getAttribute('data-pane') }) : null; }, real = it.boxes.filter(function (b) { return !hasCls(b, 'named'); }), l = real.length ? real : it.boxes;
+    if (l.some(function (b) { return keyOf(b) === plan.sel; })) return;
+    var b = node || l.filter(function (x) { return x.getAttribute('data-side') === 'after'; })[0] || l[0], k = keyOf(b); if (k !== null) selectSheet(plan, k, null);
+  }
+  /* Put a change in focus. opt: { open: its chip opens, node, at: the box pressed and where, reveal: bring it on show } */
+  function focusOn(id, opt) {
+    var it = CF.items[id]; opt = opt || {}; if (!it || CF.order.indexOf(id) < 0 || regionCtx() || cleanOn) return;
+    /* a change with no words has only its pictures to show: they open with it */
+    if (it.change.region && opt.open !== true) opt.open = CF.pinId !== id;
+    settleMove(); var on = function (glide) { if (MK) MK.select(id, { open: opt.open, glide: glide, node: opt.node }); };
+    if (CF.pinId === id) { on(false); return; }
+    showTab(it, opt.node); CF.spot = opt.node || null;
+    litWords(false); CF.pinId = id; CF.last = id; CF.pinOpen = !!opt.open; stepAt = stepTargets().map(function (t) { return t.id; }).indexOf(id); paintRing(id); litWords(true); rove(id);
+    var pics = it.boxes.some(function (b) { return hasCls(b.parentNode, 'pagewrap'); });
+    /* a change is something to compare: with the before alone, the after comes back */
+    if (pics && SPLIT.only) { if (opt.reveal || !opt.node) { var b0 = boxOn(it, 'before'); if (b0 && !onShow(b0)) centreIn(b0, zoomHost(b0)); } bothSides(function (glide) { reveal(it); on(glide); }); return; }
+    if (pics && AF && !SPLIT.open) { openColumns(it, opt.node, opt.at, on); return; }
+    if (pics && (opt.reveal || !opt.node)) reveal(it);
+    on(false);
+  }
+  function dropFocus(ms) { if (CF.pinId === null) return false; litWords(false); CF.pinId = null; CF.pinOpen = false; if (MK) MK.unfocus(ms); return true; }
+  /* Esc: one step back. The opened chip, the frost, the before */
+  function backOne() {
+    if (CF.pinId !== null) { var it = CF.items[CF.pinId]; if (MK && MK.state().open && it && it.boxes.some(function (b) { return !hasCls(b, 'named'); })) MK.toggle(); else dropFocus(); return true; }
+    if (SPLIT.only || (SPLIT.moving && SPLIT.geo && SPLIT.geo.side === 'before' && SPLIT.way === 'only')) { bothSides(); return true; }
+    if (SPLIT.open && AF) { closeSplit(); return true; }
+    return false;
+  }
+  /* the changed words of the change in focus, and the places it reads from */
+  function litWords(on) { var it = CF.pinId !== null ? CF.items[CF.pinId] : null; if (it) (it.words || []).concat(it.refNodes || [], it.boxes).forEach(function (n) { n.classList[on ? 'add' : 'remove']('on'); }); }
+  /* the marks are one Tab stop: the change in focus, else the first */
+  function rove(id) {
+    var first = id === undefined || id === null ? CF.order.filter(function (x) { return CF.items[x].boxes.length; })[0] : id, side = $('colb') && $('colb').hidden ? 'after' : null, first1 = SPLIT.only === 'before' ? 'before' : 'after';
+    CF.order.forEach(function (x) {
+      var l = CF.items[x].boxes.filter(function (b) { return !hasCls(b, 'named'); }), pick = x === first ? l.filter(function (b) { return b.getAttribute('data-side') === first1; })[0] || (side ? null : l[0]) : null;
+      CF.items[x].boxes.forEach(function (b) { b.setAttribute('tabindex', b === pick ? '0' : '-1'); });
+    });
+  }
+  /* ---------- pressing ----------
+     A drag is never a press. A second press in the same place, before the pointer moves, means the same change, whatever the page now shows under it; the second half of a double
+     click is part of the first. */
+  var PRESS = null, DOWN = null, DRAGGED = false, STILL_PX = 4;
+  function apart(a, b) { return Math.abs(a.x - b.x) > STILL_PX || Math.abs(a.y - b.y) > STILL_PX; }
+  addEventListener('pointerdown', function (e) { DOWN = { x: e.clientX, y: e.clientY, far: false }; DRAGGED = false; });
+  var DRAGEND = -1e9;
+  addEventListener('pointerup', function (e) { DRAGGED = !!DOWN && (DOWN.far || apart(DOWN, { x: e.clientX, y: e.clientY })); if (DRAGGED) DRAGEND = Date.now(); DOWN = null; });
+  addEventListener('pointermove', function (e) { if (DOWN && apart(DOWN, { x: e.clientX, y: e.clientY })) DOWN.far = true; if (PRESS && apart(PRESS, { x: e.clientX, y: e.clientY })) PRESS = null; });
+  /* scrolling, or a key, may put another change under a pointer that never moved: the press is forgotten */
+  ['wheel', 'touchmove', 'keydown'].forEach(function (k) { addEventListener(k, function () { PRESS = null; }, { passive: true }); });
+  /* ---------- dragging the page around ----------
+     With more page than its column shows, a drag from anywhere on it moves it, marks included; the other side follows by the scroll link. It starts past the same few pixels that make a
+     press a drag, so a wobble while clicking moves nothing. Not while a note is open (a drag draws there), nor on the chip, whose words can be selected; a finger scrolls on its own. */
+  var PAN = null;
+  function roomy(h) { return h.scrollWidth > h.clientWidth + 1 || h.scrollHeight > h.clientHeight + 1; }
+  function panCursor() { ['vb', 'va'].forEach(function (id) { hostsOf(id).forEach(function (h) { if (h.classList) h.classList[roomy(h) ? 'add' : 'remove']('canpan'); }); }); }
+  function panEnd() { if (PAN && PAN.on) $('stage').classList.remove('panning'); PAN = null; }
+  $('stage').addEventListener('pointerdown', function (e) {
+    var t = e.target; PAN = null; if (e.button || e.pointerType === 'touch' || regionCtx() || !t || !t.closest || t.closest('button,a,input,.mkchip,.cm')) return;
+    var w = t.closest('.pagewrap'), h = w ? zoomHost(w) : null; if (h && roomy(h)) PAN = { h: h, x: e.clientX, y: e.clientY, l: h.scrollLeft, t: h.scrollTop, on: false };
+  });
+  addEventListener('pointermove', function (e) {
+    if (!PAN) return; if (e.buttons === 0) { panEnd(); return; }
+    if (!PAN.on) { if (!apart(PAN, { x: e.clientX, y: e.clientY })) return; settleMove(); PAN.on = true; PAN.l = PAN.h.scrollLeft; PAN.t = PAN.h.scrollTop; $('stage').classList.add('panning'); if (MK) MK.dropHover(); }
+    PAN.h.scrollLeft = PAN.l - (e.clientX - PAN.x); PAN.h.scrollTop = PAN.t - (e.clientY - PAN.y);
+  });
+  ['pointerup', 'pointercancel', 'blur'].forEach(function (k) { addEventListener(k, panEnd); });
+  $('stage').addEventListener('dragstart', function (e) { if (e.target && e.target.closest && e.target.closest('.pagewrap')) e.preventDefault(); });
+  /* a double click on a page: that side alone, or both again. On a change it is one press, as everywhere */
+  $('stage').addEventListener('dblclick', function (e) {
+    var t = e.target; if (!AF || regionCtx() || DRAGGED || Date.now() - DRAGEND < 600 || !t || !t.closest || !t.closest('.pagewrap') || t.closest('.bx,.num,.mkchip,button')) return;
+    /* its first click pressed a change, and the page has moved under the pointer since */
+    if (PRESS && !apart(PRESS, { x: e.clientX, y: e.clientY })) return;
+    e.preventDefault(); var at = { x: e.clientX, y: e.clientY }; if (SPLIT.only) bothSides(null, at); else if (SPLIT.open) sideAlone(sideOf(t), at); else openSplit();
+  });
+  [['xpb', 'before'], ['xpa', 'after']].forEach(function (x) { var b = $(x[0]); if (b) b.addEventListener('click', function () { if (SPLIT.only === x[1]) bothSides(); else sideAlone(x[1]); }); });
+  function pressChange(id, opt) {
+    opt = opt || {}; var e = opt.event, at = opt.at && typeof opt.at.x === 'number' ? opt.at : null;
+    if (regionCtx() || DRAGGED || (e && e.detail > 1)) return;
+    if (PRESS && at && !apart(PRESS, at)) id = PRESS.id;
+    /* another place of the change in focus: the line and its chip go there. The same place again clears it */
+    var multi = CF.pinId === id && opt.node && CF.items[id] && CF.items[id].boxes.filter(function (b) { return !hasCls(b, 'named') && b.getAttribute('data-side') === opt.node.getAttribute('data-side'); }).length > 1;
+    if (multi && !(MK && MK.onSpot(opt.node)) && !(PRESS && at && !apart(PRESS, at))) { CF.spot = opt.node; if (MK) MK.select(id, { node: opt.node }); PRESS = at ? { x: at.x, y: at.y, id: id } : null; return; }
+    if (CF.pinId === id && !opt.open) dropFocus(); else focusOn(id, { open: opt.open !== undefined ? opt.open : MK ? MK.state().open : false, node: opt.node, at: opt.at });
+    PRESS = at ? { x: at.x, y: at.y, id: id } : null;
+  }
+  /* a click that is not on a change, its chip or a control clears the frost and leaves both sides open */
+  addEventListener('click', function (e) {
+    var t = e && e.target; if (!t || !t.closest || regionCtx() || !CF.order.length) return;
+    if (t.closest('.bx,.num,.mkchip,button,a,input,textarea,select,summary,label,dialog,[role=button],.pbar,.railcol,.listcol,header,.notes')) return;
+    if (DRAGGED || e.detail > 1) return;
+    var at = { x: e.clientX, y: e.clientY };
+    if (PRESS && !apart(PRESS, at)) { pressChange(PRESS.id, { at: at }); return; }
+    dropFocus();
+  });
+  var MK = typeof CoCheckMarks === 'undefined' ? null : CoCheckMarks.make({ stage: $('stage'), el: el, segs: function (t) { return segNodes(VT.visibleValue(t)); }, still: reduced, back: function () { backOne(); }, drag: function () { return DRAGGED; },
+    press: pressChange,
+    port: function () { var h = afterHosts().concat(hostsOf('vb')), top = Infinity, bottom = -Infinity; h.forEach(function (x) { var v = hostView(x); top = Math.min(top, v.top); bottom = Math.max(bottom, v.bottom); }); if (!(bottom > top)) { top = 0; bottom = (window.innerHeight || 900) - bottomInset(); } return { top: top + 8, bottom: bottom - 8 }; },
+    headAt: function (id) { var n = CF.head[id]; return n && n.getBoundingClientRect ? n.getBoundingClientRect().left : null; },
+    spoke: function () { if (!MK) return; var st = MK.state(); Object.keys(CF.head).forEach(function (k) { var n = CF.head[k]; if (!n.classList || !n.setAttribute) return; n.classList[st.sel === k ? 'add' : 'remove']('sel'); n.setAttribute('aria-pressed', String(st.sel === k)); }); } });
+  if (MK && typeof document.addEventListener === 'function') document.addEventListener('scroll', function () { MK.scrolled(); }, true);
+  function setSBS(on, stored) {
+    SBS = !!on; PREFS.sideBySide = SBS; if (!stored) savePrefs({ sideBySide: SBS });
+    var b = $('sbsbtn'); if (b) b.setAttribute('aria-pressed', String(SBS));
+    if (!booted || mode === 'files' || !AF) return;
+    if (SBS && !SPLIT.open) openSplit(); else if (!SBS) closeSplit();
+  }
+  /* Space, Page Down and Page Up scroll the after's column (at rest it is as tall as the window, so the page has little or nothing to scroll): the column on show,
+     only when the key is not a control's own and the column can move that way. The arrows keep their meaning (they step). */
+  function columnKey(e) {
+    var st = $('stage'), t = e.target, tg = t && t.tagName;
+    if (!st || st.hidden || !AF || mode === 'files' || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (tg && tg !== 'BODY' && tg !== 'HTML' && (tg === 'BUTTON' || tg === 'A' || tg === 'SUMMARY' || !(t.closest && t.closest('.pscroll, .vw[data-pane]')))) return false;
+    var sd = SPLIT.only || 'after', v = $(sd === 'before' ? 'vb' : 'va'), host = pscrolls[sd] && pscrolls[sd].isConnected !== false ? pscrolls[sd] : (v && v.querySelector ? v.querySelector('.vw[data-pane]:not([hidden])') : null);
+    if (!host || !(host.scrollHeight > host.clientHeight + 1)) return false;
+    var up = e.key === 'PageUp' || (e.key === ' ' && e.shiftKey), before = host.scrollTop;
+    host.scrollTop += (up ? -1 : 1) * Math.round(host.clientHeight * 0.9);
+    return host.scrollTop !== before;
+  }
   function ensureStepBar() {
     if (stepBar) return stepBar;
     /* in the bottom bar, after the step arrows and counter */
@@ -2492,14 +3024,31 @@
     return stepBar;
   }
   /* after a view is drawn: a new step opens on its first change (scrolled there, nothing focused); a redraw of the same step puts the columns back where they were */
+  function beforeOnly() {
+    var b = 0, a = 0; CF.order.forEach(function (id) { CF.items[id].boxes.forEach(function (n) { if (hasCls(n, 'named')) return; if (n.getAttribute('data-side') === 'before') b++; else a++; }); });
+    return b > 0 && a === 0;
+  }
   function afterDraw(rc, view, solo) {
-    stepView = view; var same = drawnKey === rc.key; drawnKey = rc.key; paintZoomCtl();
+    settleMove(); stepView = view; var same = drawnKey === rc.key; if (!same) SPLIT.rec = null; drawnKey = rc.key; paintZoomCtl();
+    /* a new step opens on the after alone; with both sides clear when the setting says so, or when the after has nothing to show: every change is on the before only.
+       A redraw of the same step keeps what is open and puts the focus back */
+    if (!same || SPLIT.fresh) { SPLIT.open = AF && (SBS || beforeOnly()); SPLIT.only = null; SPLIT.fresh = false; CF.keepPin = null; }
+    if (!AF) SPLIT.open = false;
+    paintSplit(); if (AF) linkFlat();
+    if (same && CF.keepTab && curPlan && curPlan.keys.indexOf(CF.keepTab) >= 0 && curPlan.sel !== CF.keepTab) selectSheet(curPlan, CF.keepTab, null, true);
+    CF.keepTab = null;
+    /* the list may have changed under it: the change is found again by its name, not by its place in the list */
+    if (same && CF.keepPin !== null) {
+      var named = function (id) { var f = CF.items[id] && CF.items[id].info; return !!f && f.name + '|' + f.place === CF.keepName; }, back = CF.order.indexOf(CF.keepPin) >= 0 && named(CF.keepPin) ? CF.keepPin : CF.order.filter(named)[0];
+      if (back !== undefined) { fitColumns(); var sp = CF.keepSpot ? sideBoxes(CF.items[back], CF.keepSpot.side)[CF.keepSpot.i] : null; focusOn(back, { open: CF.keepOpen, node: sp || boxOn(CF.items[back], 'after') }); settleMove(); }
+    }
+    CF.keepPin = null;
     var ts = solo ? [] : stepTargets(), bar = ensureStepBar();
     /* the change arrows show only when the step has more than one change */
-    if (bar) bar.hidden = ts.length < 2;
+    if (bar) bar.hidden = (CF.order.length || ts.length) < 2;
     if (same && snap) {
       if (stepAt >= ts.length) stepAt = ts.length - 1;
-      if (stepAt >= 0 && ts[stepAt]) { paintCloseUp(ts[stepAt].id); paintRing(ts[stepAt].id); }
+      if (stepAt >= 0 && ts[stepAt]) paintRing(ts[stepAt].id);
       fitColumns();
       if (zoomKey && zoomKey.key === rc.key) setZoom(zoomKey.z);
       ['before', 'after'].forEach(function (side) { if (snap[side] && pscrolls[side]) setPagePos(pscrolls[side], snap[side]); });
@@ -2509,7 +3058,7 @@
     stepAt = -1; snap = null; zoomKey = null; openRow = -1;
     ringPane = { before: null, after: null };
     var k = firstDrawn(ts);
-    if (k >= 0) goStep(k, ts, false);
+    if (k >= 0) { goStep(k, ts, false); if (SPLIT.open) alignColumns(zoomHost(ts[k].nodes[0])); }
     else { fitColumns(); if (!solo) openChangedPicture(view); }
   }
   /* the line over a made document (who made it, the tally, how many changes have no place) is a set of notes in the Details panel: the line stays empty */
@@ -2519,8 +3068,8 @@
     $('stage').hidden = true; $('below').hidden = true; $('bodyview').hidden = false; $('viewline').hidden = true;
     paintFinding(view.status); paintExtras(view);
     var box = $('bodyview');
-    /* a file row CoCheck could not read: why, in CoCheck's words first, then what the connector said; no source line, no "Nothing changed." */
-    if (view.failed) { var cv = view.caveats || []; box.append(el('p', { class: 'cvcaveat' }, 'No change list: ' + (cv[0] || 'the change list could not be read') + '.')); cv.slice(1).forEach(function (c) { box.append(el('p', { class: 'cvcaveat' }, c)); }); return; }
+    /* a file row CoCheck could not read: one grey chip "No change list", the why (CoCheck's words first, then what the connector said) on hover; no source line, no "Nothing changed." */
+    if (view.failed) { var cv = view.caveats || []; box.append(el('div', { class: 'chiprow' }, caveatChip('No change list', [cv[0] || 'The change list could not be read.'].concat(cv.slice(1)).join('\n')))); return; }
     /* the source line, the tally and the caveats are notes in the Details panel */
     function card(g, depth) {
       var c = VT.comment(g.change), words = [];
@@ -2539,10 +3088,21 @@
     if (view.pending && !view.items.length) { box.append(el('div', { class: 'loadpane' }, loading('Reading the change list'))); return; }
     /* spec v1.2: changes left out of the list are said in place, after it; a list of none with some left out is never "Nothing changed." */
     if (view.more) box.append(el('p', { class: 'xmore' }, view.more));
-    else if (!view.items.length) box.append(el('p', {}, 'Nothing changed.'));
+    /* "Nothing changed." needs the connector's nothing-changed licence: an empty list without it (a note, an unread list) says nothing here */
+    else if (!view.items.length && view.coverage === VT.NOTHING_CHANGED) box.append(el('p', {}, 'Nothing changed.'));
   }
   function drawView(stop, rc, view, solo, glide) {
-    cfDrop();
+    cfDrop(true);
+    if (!solo) DET.chips[stop.id] = !!view.v2;
+    paintChipRow(solo ? null : view);
+    /* a v2 list with no pictures is its chips only */
+    if (view.v2 && !view.before.length && !view.after.length && !view.pending) {
+      $('stage').hidden = true; $('below').hidden = true; paintBanner(view.banner); paintFinding(view.status); paintExtras(view);
+      /* the loading widgets the step was fetched under leave with it */
+      $('vb').textContent = ''; $('va').textContent = '';
+      if (!solo) detRecord(stop.id, VT.stepNotes(view), true);
+      return;
+    }
     if (view.level === 1 && view.source) { drawCardList(view); if (!solo) detRecord(stop.id, VT.stepNotes(view), true); return; }
     paintViewLine();
     var boxes = view.marks;
@@ -2555,6 +3115,7 @@
     paintFinding(view.status); paintExtras(view);
     var plan = sheetPlan(view, rc.key); curPlan = plan;
     var gone = solo ? null : goneSide(rc, view);
+    AF = !solo && !gone && !!view.changeFirst && hasPicture(view.before) && hasPicture(view.after);
     var fb = fillSide('before', view, boxes, plan, gone), fa = fillSide('after', view, boxes, plan, gone);
     if (gone) showOneSide(gone, stop);
     if (plan.keys.length) selectSheet(plan, plan.sel, null, true);
@@ -2628,23 +3189,96 @@
     if (rc.newFile && rc.newFile.outside) items.push({ node: el('div', { class: 'note card' }, el('span', { class: 'ln plain' }, 'Outside your work folder.')), a: treeHit || null, b: null });
     if (!items.length) $('stage').classList.add('nonotes');
     items.forEach(function (it) { nt.append(it.node); });
-    curItems = items;
+    curItems = items; npArm(stop.id);
     layout(items);
   }
   /* hover focus. Hovering a matched box (either side) or its card shows that card's before-to-after threads, highlights both boxes and
      dims the rest of the leaders and boxes; leaving restores. Every layout (step, tab, resize, poll repaint) starts by clearing it, so nothing sticks. */
   var hvOn = [], hvEls = [];
+  /* ---------- the comment panel ----------
+     The step's cards float over the picture from the right edge, and take no room of their own. They are out of sight until the reviewer clicks a marked place
+     (or presses Enter on it), or the "Comment" button in the label row when a card has no place on show. The same place again, Esc, the panel's close
+     button or a click beside it puts them away. `at` is the clicked box's place among the stage's boxes, so a redraw of the same step finds it again. */
+  /* `live`: the panel is on screen, coming or going. While it leaves, its cards keep the places they had, so nothing shifts under the motion. `line`: the leader is drawn
+     once the panel has arrived. */
+  var NP = { open: false, at: -1, step: null, live: false, timer: 0 }, NP_MS = 320;
+  function npBoxes() { var st = $('stage'); return st && st.querySelectorAll ? Array.prototype.slice.call(st.querySelectorAll('.pagewrap .bx:not(.cf)')) : []; }
+  function npHas() { var st = $('stage'); return curItems.length > 0 && !hasCls(st, 'nonotes'); }
+  function npLine(on) { var st = $('stage'); if (st) st.classList[on ? 'add' : 'remove']('npline'); }
+  function npSet(open, box) {
+    var was = NP.open, st = $('stage');
+    if (NP.timer) clearTimeout(NP.timer);
+    NP.timer = 0; npLine(false);
+    NP.open = !!open && npHas();
+    if (!NP.open) {
+      npPaint();
+      if (!was) { NP.live = false; NP.at = -1; return; }
+      var gone = function () { NP.timer = 0; NP.live = false; NP.at = -1; layout(curItems); };
+      if (reduced() || typeof setTimeout !== 'function') gone(); else NP.timer = setTimeout(gone, NP_MS);
+      return;
+    }
+    /* the cards take their places first, out of sight; only then does the panel come in. From one place to another while open, a card glides there. */
+    var from = was ? curItems.map(function (it) { return it.node.offsetTop || 0; }) : null;
+    NP.live = true; NP.at = box ? npBoxes().indexOf(box) : -1;
+    layout(curItems);
+    if (!was && st) { st.classList.add('npset'); void st.offsetHeight; st.classList.remove('npset'); }
+    npPaint();
+    if (from && !reduced()) curItems.forEach(function (it, k) { var d = from[k] - (it.node.offsetTop || 0); if (d && it.node.animate) it.node.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
+    if (reduced() || typeof setTimeout !== 'function') npLine(true); else NP.timer = setTimeout(function () { NP.timer = 0; npLine(true); }, NP_MS);
+  }
+  function npPaint() {
+    var st = $('stage'), n = $('notes'), b = $('cmtbtn'), has = npHas();
+    if (st) st.classList[NP.open && has ? 'add' : 'remove']('noteson');
+    if (n && n.setAttribute) n.setAttribute('aria-hidden', NP.open && has ? 'false' : 'true');
+    if (!b) return;
+    /* a card with no marked place on show is reached by the button */
+    var loose = has ? curItems.filter(function (it) { return !it.a && !it.b; }).length : 0;
+    b.hidden = !loose; b.textContent = loose === 1 ? 'Comment' : loose + ' comments';
+    b.setAttribute('aria-expanded', String(NP.open));
+    var home = st && hasCls(st, 'solo-before') ? $('lpb') : $('lpa');
+    if (!b.hidden && home && home.parentNode && home.parentNode.append && b.parentNode !== home.parentNode) home.parentNode.append(b);
+  }
+  /* the marked places are controls while the step has cards */
+  function npArm(step) {
+    if (NP.step !== step || !npHas()) { if (NP.timer) clearTimeout(NP.timer); NP.timer = 0; NP.step = step; NP.open = false; NP.live = false; NP.at = -1; npLine(false); }
+    if (!npHas()) { /* nothing to arm */ }
+    else {
+      npBoxes().forEach(function (b) { b.setAttribute('tabindex', '0'); b.setAttribute('role', 'button'); b.setAttribute('aria-label', 'Show the comment'); });
+      var x = el('button', { type: 'button', class: 'npclose', 'aria-label': 'Close the comment', title: 'Close (Esc)' }), svg = mk('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false' });
+      svg.append(mk('path', { d: 'M4 4l8 8M12 4l-8 8' })); x.append(svg);
+      x.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); npSet(false); });
+      curItems[0].node.append(x);
+    }
+    npPaint();
+  }
+  function npPress(t) {
+    if (regionCtx() || !npHas() || !t || !t.closest) return false;
+    var b = t.closest('.pagewrap .bx:not(.cf)');
+    if (b) { npSet(!(NP.open && npBoxes()[NP.at] === b), b); return true; }
+    if (NP.open && !t.closest('.notes, .panelabel')) { npSet(false); return true; }
+    return false;
+  }
+  { var npStage = $('stage'), npBtn = $('cmtbtn');
+    if (npStage) {
+      npStage.addEventListener('click', function (e) { npPress(e && e.target); });
+      npStage.addEventListener('keydown', function (e) { if (e && (e.key === 'Enter' || e.key === ' ') && !e.metaKey && !e.ctrlKey && e.target && hasCls(e.target, 'bx') && !hasCls(e.target, 'cf') && npPress(e.target)) { e.preventDefault(); e.stopPropagation(); } });
+    }
+    if (npBtn) npBtn.addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); npSet(!NP.open); }); }
   function hvClear() {
     hvOn.forEach(function (n) { n.classList.remove('hv'); }); hvOn = [];
     var st = $('stage'); if (st) { st.classList.remove('hvon'); st.classList.remove('cfon'); }
     cfClear();
+    if (MK && CF.order.length) MK.unhover();
+    if (CF.pinId !== null) litWords(true);
   }
   function hvSet(it, anchor) {
     hvClear();
+    if (it && it.change && CF.order.indexOf(it.id) >= 0) { if (MK) MK.hover(it.id, anchor ? anchor.getAttribute('data-side') : null, !anchor); (it.refNodes || []).forEach(function (n) { n.classList.add('on'); CF.refsOn.push(n); }); return; }
     if (it && it.change) { cfShow(it, anchor); return; }
     if (!it || !it.parts) return;
     hvOn = it.parts.slice(); hvOn.forEach(function (n) { n.classList.add('hv'); });
-    $('stage').classList.add('hvon');
+    /* one card speaks for every marked place, so there is nothing to dim */
+    if (curItems.length > 1) $('stage').classList.add('hvon');
   }
   /* the listeners go on once per element; each layout points the element at its current card */
   /* a box that belongs to a card gets .hm (the CSS gives only those boxes the pointer, above any unmatched box); an unmatched box has none, so it takes no hover */
@@ -2653,7 +3287,7 @@
     n.hvItem = it; if (!(it && it.change)) hvEls.push(n); if (isBox) n.classList.add('hm');
     if (n.hvBound) return; n.hvBound = true;
     n.addEventListener('mouseenter', function () { hvSet(n.hvItem, n); });
-    n.addEventListener('mouseleave', function () { if (n.hvItem && n.hvItem.change && document.activeElement === n) return; hvClear(); });
+    n.addEventListener('mouseleave', function () { if (n.hvItem && n.hvItem.change && document.activeElement === n && (!n.matches || n.matches(':focus-visible'))) return; hvClear(); });
     if (it && it.change) {
       n.addEventListener('focus', function () { hvSet(n.hvItem, n); });
       n.addEventListener('blur', function () { hvClear(); });
@@ -2665,8 +3299,8 @@
     if (CF.live) cfRefresh(); else hvClear();
     hvEls.forEach(function (n) { n.hvItem = null; n.classList.remove('hm'); }); hvEls = [];
     refreshClamps();
-    if (innerWidth <= 1180) { items.forEach(function (it) { it.node.style.top = ''; }); return; }
-    var S = stage.getBoundingClientRect(), nl = $('notes').getBoundingClientRect().left - S.left;
+    /* the panel's own place, however far in it has come (offsetLeft does not see a transform) */
+    var S = stage.getBoundingClientRect(), nw = $('notes'), nl = typeof nw.offsetLeft === 'number' && nw.offsetLeft > 0 ? nw.offsetLeft : nw.getBoundingClientRect().left - S.left;
     /* A pane mid-glide is drawn some px below where it lays out. Measure every anchor at its laid-out place and let the glide carry the leaders with it. */
     var dyOf = function (n) {
       var pn = n.closest && n.closest('.pane'); if (!pn) return 0;
@@ -2679,6 +3313,9 @@
     /* an anchor on a tab that is not showing has no place on screen: its note stays, its leader waits for the tab */
     var shown = function (n) { return n && !(n.closest && n.closest('.vw[hidden]')) ? n : null; };
     real.forEach(function (it) { it.sa = shown(it.a); it.sb = shown(it.b); });
+    /* with one card, its line starts at the place that was clicked */
+    var hit = NP.live && NP.at >= 0 && real.length === 1 ? shown(npBoxes()[NP.at]) : null;
+    if (hit) real[0].sa = hit;
     /* a box anchors at its own centre */
     var unionOf = function (list) {
       var rs = list.map(function (n) { return rectOf(n); }), u = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
@@ -2690,13 +3327,18 @@
       it.ua = it.ma.length ? unionOf(it.ma) : null;
       it.cy = it.ua ? (it.ua.top + it.ua.bottom) / 2 - S.top : top;
       it.hidden = !it.ua;
+      /* the panel lies over the picture: a card never covers the place it speaks for. Under the panel, the card goes below the place, or above it near the window's foot */
+      it.under = !!it.ua && it.ua.right - S.left > nl - 12; it.at = it.cy;
+      if (it.under && NP.live) {
+        var h = it.node.offsetHeight || 0, below = it.ua.bottom + 12;
+        it.at = below + h > (window.innerHeight || 900) - bottomInset() && it.ua.top - 12 - h > S.top ? it.ua.top - S.top - 12 - h + 22 : below - S.top + 22;
+      }
     });
     /* notes keep the order of their anchors, and every leader bends at one common x, so no leader crosses another or passes through a note */
-    var st = VT.stackNotes(real, real.map(function (it) { return it.node.offsetHeight; }), top, gap);
+    var st = VT.stackNotes(real.map(function (it) { return { cy: it.at, hidden: it.hidden }; }), real.map(function (it) { return it.node.offsetHeight; }), top, gap);
     real.forEach(function (it, k) { it.top = st.slots[k].top; it.ny = st.slots[k].ny; it.node.style.top = it.top + 'px'; });
     var y = st.end;
     tails.forEach(function (it) { it.node.style.top = y + 'px'; y += it.node.offsetHeight + gap; });
-    $('notes').style.minHeight = Math.max(y, stage.clientHeight) + 'px';
     var vB = rectOf($('pb')), gx = vB.right < vA.left ? (vB.right + vA.left) / 2 - S.left : vA.left - S.left;
     real.forEach(function (it) {
       if (!it.sa) return;
@@ -2706,11 +3348,12 @@
         var bn = rectOf(it.sb), an = rectOf(it.sa);
         var yb = bn.top - S.top + bn.height / 2, ya = an.top - S.top + an.height / 2, x0 = bn.right - S.left, xa = an.left - S.left;
         /* drawn but hidden until a hover (the CSS); hover focus adds .hv to it */
-        var th = mk('path', { class: 'th sel', d: 'M' + x0 + ',' + yb + ' L' + gx + ',' + yb + ' L' + gx + ',' + ya + ' L' + xa + ',' + ya });
+        var th = mk('path', { class: 'th sel', d: VT.roundPath([[x0, yb], [gx, yb], [gx, ya], [xa, ya]], 10) });
         svg.append(th); parts = parts.concat(it.mb, [th]);
       }
-      var ld = mk('path', { class: 'ld sel', d: 'M' + p[0][0] + ',' + p[0][1] + ' L' + p[1][0] + ',' + p[1][1] + ' L' + p[2][0] + ',' + p[2][1] }), d1 = mk('circle', { class: 'dot sel', cx: x1, cy: y1, r: 4 }), d2 = mk('circle', { class: 'dot sel', cx: nl, cy: it.ny, r: 4 });
-      svg.append(ld, d1, d2);
+      var ld = mk('path', { class: 'ld sel', d: VT.roundPath(p, 14) }), d1 = mk('circle', { class: 'dot sel', cx: x1, cy: y1, r: 3 }), d2 = mk('circle', { class: 'dot sel', cx: nl, cy: it.ny, r: 3 });
+      /* a place under the panel has its card right beside it: no line */
+      if (!(it.under && NP.live)) svg.append(ld, d1, d2);
       it.parts = parts.concat([ld, d1, d2]);
       hvBind(it.node, it); it.ma.forEach(function (n) { hvBind(n, it, true); }); if (it.sb) it.mb.forEach(function (n) { hvBind(n, it, true); });
     });
@@ -2720,9 +3363,9 @@
      Boxes are div.bx.cf[data-change][data-side] inside the page they mark (so they scroll with it). While a change is focused its boxes (both sides) stay at full
      strength and every other change box drops to 40% (the CSS, under .stage.cfon); nothing covers the picture. One callout is drawn beside the box under the pointer
      or focus. The line is one svg.cf-line in the stage. Every state here is cleared by hvClear, which every layout and every redraw starts with, so nothing stale
-     survives a live refresh. Boxes draw in once when a step is arrived at (cf-in), never on a redraw of the same step, and never under reduced motion. */
-  var CF = { items: {}, live: null, temp: [], words: null, svg: null, bound: false, raf: 0, step: null, drawIn: false };
-  var CF_BLUE = 'stop-color:var(--before)', CF_PINK = 'stop-color:var(--after)';
+     survives a live refresh. */
+  var CF = { items: {}, live: null, temp: [], refsOn: [], words: null, svg: null, bound: false, raf: 0, step: null, drawIn: false, pinId: null, pinOpen: false, keepPin: null, keepOpen: false, order: [], head: {}, last: null };
+  var CF_BLUE = 'stop-color:var(--box-before)', CF_PINK = 'stop-color:var(--box-after)';
   function cfWalk(node, fn) { for (var i = 0; i < (node.children || []).length; i++) { var c = node.children[i]; fn(c); cfWalk(c, fn); } }
   function hasCls(n, c) { return !!(n.className && typeof n.className === 'string' && (' ' + n.className + ' ').indexOf(' ' + c + ' ') >= 0); }
   /* one comment line as plain words, for the words list and the box's label */
@@ -2739,6 +3382,11 @@
     return out.length ? out : [String(t)];
   }
   function cfCommentNode(it, side) {
+    /* a v2 change's tag is its chip; the words a v1 list carried are only its tooltip */
+    if (it.chip) {
+      var tag = el('div', { class: 'cm cf-cm cf-chip', 'data-side': side, 'data-change': it.id }, chipNode(it.chip)); if (it.title) tag.setAttribute('title', it.title);
+      return tag;
+    }
     var c = it.comment || {}, cm = el('div', { class: 'cm cf-cm', 'data-side': side, 'data-change': it.id });
     var segs = VT.wordDiff(c.before, c.after), tx = c.text ? String(c.text).trim() : '', kids = [];
     segs.forEach(function (g, i) {
@@ -2806,9 +3454,10 @@
     if (!(pb.right < pa.left)) return; /* panes stacked: no gutter to run through */
     var x0 = rb.right - S.left, xa = ra.left - S.left, yb = rb.top + rb.height / 2 - S.top, ya = ra.top + ra.height / 2 - S.top, gx = (pb.right + pa.left) / 2 - S.left;
     var g = mk('linearGradient', { id: 'cfgrad', gradientUnits: 'userSpaceOnUse', x1: x0, y1: yb, x2: xa, y2: ya });
-    g.append(mk('stop', { offset: '0', style: CF_BLUE }), mk('stop', { offset: '1', style: CF_PINK }));
-    var p = mk('path', { class: 'cf-ln', d: 'M' + x0 + ',' + yb + ' L' + gx + ',' + yb + ' L' + gx + ',' + ya + ' L' + xa + ',' + ya, stroke: 'url(#cfgrad)' });
-    svg.append(g, p);
+    /* strong at its two ends and faint between them: it ties the boxes together without striking through what it passes */
+    g.append(mk('stop', { offset: '0', style: CF_BLUE }), mk('stop', { offset: '.22', style: CF_BLUE + ';stop-opacity:.28' }), mk('stop', { offset: '.78', style: CF_PINK + ';stop-opacity:.28' }), mk('stop', { offset: '1', style: CF_PINK }));
+    var p = mk('path', { class: 'cf-ln', d: VT.roundPath([[x0, yb], [gx, yb], [gx, ya], [xa, ya]], 10), stroke: 'url(#cfgrad)' });
+    svg.append(g, p, mk('circle', { class: 'cf-dot b', cx: x0, cy: yb, r: 3 }), mk('circle', { class: 'cf-dot a', cx: xa, cy: ya, r: 3 }));
   }
   /* the line follows the panes as they scroll or the window resizes */
   function cfRefresh() {
@@ -2819,6 +3468,7 @@
   function cfSoon() { if (!CF.live || CF.raf) return; CF.raf = 1; if (typeof requestAnimationFrame === 'function') requestAnimationFrame(cfRefresh); else cfRefresh(); }
   /* one callout, on the box under the pointer or focus; with none (stepping with N and P) on the first box in view, the After side first */
   function cfShow(it, anchor) {
+    (it.refNodes || []).forEach(function (n) { n.classList.add('on'); CF.refsOn.push(n); });
     var boxes = cfBoxesOf(it.id); if (!boxes.length) return;
     CF.live = it;
     boxes.forEach(function (b) { b.classList.add('hv'); hvOn.push(b); });
@@ -2829,7 +3479,11 @@
       if (!pick) pick = order[0];
     }
     var side = pick.getAttribute('data-side'), pane = cfPaneOf(pick, side);
-    var cm = cfCommentNode(it, side); pick.parentNode.append(cm); cm.classList.add('hv'); /* shown first: a hidden callout has no size to place by */ cfPlace(cm, pick, pane); CF.temp.push(cm);
+    /* a marked line's tag goes in its text pane's scroll area (a table row holds only cells) */
+    var host = pick.parentNode;
+    if (pick.getAttribute('data-line') !== null) for (var up = pick.parentNode; up; up = up.parentNode) if (hasCls(up, 'textscroll')) { host = up; break; }
+    var cm = cfCommentNode(it, side); host.append(cm); cm.classList.add('hv'); /* shown first: a hidden callout has no size to place by */
+    cfPlace(cm, pick, pane); CF.temp.push(cm);
     $('stage').classList.add('cfon');
     cfRefresh();
     if (!CF.bound) {
@@ -2840,28 +3494,203 @@
   }
   function cfClear() {
     CF.live = null;
+    CF.refsOn.forEach(function (n) { n.classList.remove('on'); }); CF.refsOn = [];
     CF.temp.forEach(function (c) { if (c.parentNode && c.parentNode.removeChild) c.parentNode.removeChild(c); }); CF.temp = [];
     if (CF.svg) CF.svg.textContent = '';
   }
   /* what the stepping code (N and P) calls: show a change exactly as hovering it does (scrolling to it is the caller's), and put it away */
-  function focusChange(id) { var it = CF.items[id]; if (it) { hvSet(it); cfPulse(it); } }
-  /* stepping to a change pulses its boxes once (never under reduced motion) */
-  var pulseT = 0;
-  function cfPulse(it) {
-    if (reduced() || typeof setTimeout !== 'function') return;
-    var bs = cfBoxesOf(it.id);
-    bs.forEach(function (b) { b.classList.remove('cf-in'); b.classList.remove('cf-pulse'); void b.offsetWidth; b.classList.add('cf-pulse'); });
-    clearTimeout(pulseT);
-    pulseT = setTimeout(function () { bs.forEach(function (b) { b.classList.remove('cf-pulse'); }); }, 400);
-  }
-  function clearFocus() { hvClear(); }
+  function focusChange(id) { var it = CF.items[id]; if (!it) return; if (CF.order.indexOf(id) >= 0) { focusOn(id, { reveal: true }); return; } hvSet(it); }
+  function clearFocus() { dropFocus(); hvClear(); }
   window.CoCheckFocus = { focusChange: focusChange, clearFocus: clearFocus };
   /* every registry of the last drawing leaves with the step (every step's render calls this, so nothing of a file step outlives it under a message) */
-  function cfDrop() {
-    hvClear(); CF.items = {}; CF.miss = null;
+  /* `again`: the second half of one redraw (renderMain let go first, and noted what was in focus) */
+  function sideBoxes(it, side) { return it.boxes.filter(function (b) { return !hasCls(b, 'named') && b.getAttribute('data-side') === side; }); }
+  function cfDrop(again) {
+    if (!again) { var kept = CF.pinId !== null ? CF.items[CF.pinId] : null; CF.keepPin = CF.pinId; CF.keepOpen = MK ? MK.state().open : false; CF.keepTab = curPlan && curPlan.keys.length > 1 ? curPlan.sel : null; CF.keepSpot = kept && CF.spot ? { side: CF.spot.getAttribute('data-side'), i: sideBoxes(kept, CF.spot.getAttribute('data-side')).indexOf(CF.spot) } : null; CF.keepName = kept && kept.info ? kept.info.name + '|' + kept.info.place : ''; }
+    settleMove(); CF.pinId = null; CF.order = []; CF.head = {}; if (MK) MK.clear(); hvClear(); CF.items = {}; CF.miss = null;
+  }
+  /* ---------- chips (cocheck.changes/2) ----------
+     A chip: the kind's icon and word, the name (or the label), the label in grey, before -> after, xN, and +N for what folds under it.
+     Values are segments from VT.visibleValue: whitespace and invisible characters drawn as marks (.ws). Outside data: text nodes only. */
+  function segNodes(segs) { return (segs || []).map(function (g) { return g.ws ? el('span', { class: 'ws' }, g.t) : g.t; }); }
+  function segText(segs) { return (segs || []).map(function (g) { return g.t; }).join(''); }
+  function chipNode(c) {
+    var kids = [el('span', { class: 'ck-ic', 'aria-hidden': 'true' }, c.icon), el('span', { class: 'ck-k' }, c.kind)];
+    kids.push(el('b', { class: 'ck-n' }, segNodes(c.lead)));
+    if (c.label && c.label.length) kids.push(el('span', { class: 'ck-l' }, segNodes(c.label)));
+    /* a side the item's app reports as an error: its value token outlined red; the chip carries a red error glyph. No word */
+    var eb = c.error === 'before' || c.error === 'both', ea = c.error === 'after' || c.error === 'both';
+    if (c.before || c.after) kids.push(el('span', { class: 'ck-v' }, c.before ? el('del', eb ? { class: 'err' } : {}, segNodes(c.before)) : el('span', { class: 'ck-none' + (eb ? ' err' : '') }, '\u2205'), el('span', { class: 'ck-to' }, ' \u2192 '), c.after ? el('ins', ea ? { class: 'err' } : {}, segNodes(c.after)) : el('span', { class: 'ck-none' + (ea ? ' err' : '') }, '\u2205')));
+    if (c.count > 1) kids.push(el('span', { class: 'ck-x' }, '\u00d7' + c.count));
+    /* a change that only the before shows: a small mark, since the page opens on the after */
+    if (c.why === 'beforeOnly') kids.push(el('span', { class: 'ck-bm', title: 'On the before only', 'aria-label': 'On the before only' }, '\u25c0'));
+    if (c.follow > 0) kids.push(el('span', { class: 'ck-f' }, '+' + c.follow));
+    /* a change that opened because it breaks (error is "after") and follows from another: the cause link glyph, the cause's name on hover */
+    if (c.cause && c.error === 'after') kids.push(el('span', { class: 'ck-c', 'aria-hidden': 'true', title: segText(c.cause) }, '\u21b3'));
+    if (c.error) kids.splice(0, 0, el('span', { class: 'ck-err', 'aria-hidden': 'true' }, '\u2716'));
+    return el('span', { class: 'chip2 k-' + c.kind + (c.error ? ' err' : ''), 'data-change': c.id }, kids);
+  }
+  /* a chip expands on a click: the full values (the scene's own full strings, cut at 4000 characters) under a Before and an After caption, each in ink with a bar in its
+     side's colour; two long values show their changed words marked (every word kept, none elided). It opens and closes over --dur-fast: the end is found by the
+     reduced() check or a timer, never by transitionend alone (a reduced-motion page and an interrupted transition never fire it). `after` runs when the motion ends. */
+  var CHIP_MS = 140, CHIP_LONG = 80;
+  function chipEnd(n, fn) {
+    if (n.cfEnd) clearTimeout(n.cfEnd);
+    n.cfEnd = 0;
+    if (reduced()) { fn(); return; }
+    n.cfEnd = setTimeout(function () { n.cfEnd = 0; fn(); }, CHIP_MS + 60);
+  }
+  /* the browser's tooltip sits on the callout (or on a grey chip itself): it goes while the chip is open, its words stay as the aria-label */
+  function chipTitle(n, open) {
+    var h = n.parentNode && hasCls(n.parentNode, 'cf-cm') ? n.parentNode : n;
+    if (open) {
+      var t = h.getAttribute('title');
+      if (t !== null && t !== undefined && t !== '') { h.cfTitle = t; h.setAttribute('aria-label', t); if (h.removeAttribute) h.removeAttribute('title'); }
+    } else if (h.cfTitle !== undefined && h.cfTitle !== null) { h.setAttribute('title', h.cfTitle); h.cfTitle = null; }
+  }
+  /* a chip that expands is a button (the chevron comes from the role) */
+  function chipButton(n) { n.setAttribute('tabindex', '0'); n.setAttribute('role', 'button'); if (!n.getAttribute('aria-expanded')) n.setAttribute('aria-expanded', 'false'); }
+  function chipSide(cls, cap, text, marks) {
+    var kids = marks ? marks.map(function (g) { return g.k === 'same' ? g.t : el('span', { class: 'mk' }, g.t); }).reduce(function (o, x, i) { if (i) o.push(' '); o.push(x); return o; }, []) : segNodes(VT.visibleValue(text));
+    return el('span', { class: 'ck-side ' + cls }, el('span', { class: 'ck-cap' }, cap), el('span', { class: 'ck-val' }, kids));
+  }
+  /* the changed words of two long values, each side's own words in order (the removed on the before, the added on the after); null when a value has line breaks or
+     runs of spaces, or a character the page draws as a mark, which a word diff would flatten, so the whole value shows as it is */
+  function chipMarks(b, a) {
+    if (typeof b !== 'string' || typeof a !== 'string' || b.length < CHIP_LONG || a.length < CHIP_LONG || /\s{2}|[\n\r\t]/.test(b + a) || b === a) return null;
+    if (VT.visibleValue(b).concat(VT.visibleValue(a)).some(function (g) { return g.ws; })) return null;
+    var segs = VT.wordDiff(b, a, true);
+    return { before: segs.filter(function (g) { return g.k === 'same' || g.k === 'del'; }), after: segs.filter(function (g) { return g.k === 'same' || g.k === 'add'; }) };
+  }
+  /* open and not on its way shut */
+  function chipIsOpen(n) { return hasCls(n, 'open') && n.getAttribute('aria-expanded') !== 'false'; }
+  function chipFold(n, after) {
+    var was = hasCls(n, 'open');
+    n.setAttribute('aria-expanded', 'false');
+    var body = null;
+    Array.prototype.slice.call(n.children || []).forEach(function (k) { if (hasCls(k, 'ck-full')) body = k; });
+    chipTitle(n, false);
+    var done = function () { n.classList.remove('open'); if (body && body.parentNode === n && n.removeChild) n.removeChild(body); if (after) after(); };
+    if (!was || !body) { done(); return; }
+    if (body.classList) body.classList.remove('on');
+    chipEnd(n, done);
+  }
+  function chipOpen(n, c, after) {
+    if (hasCls(n, 'open') && n.getAttribute('aria-expanded') === 'true') return;
+    /* opened again while it was folding: the old body goes, a new one opens */
+    if (n.cfEnd) clearTimeout(n.cfEnd);
+    n.cfEnd = 0;
+    Array.prototype.slice.call(n.children || []).forEach(function (k) { if (hasCls(k, 'ck-full') && n.removeChild) n.removeChild(k); });
+    n.classList.add('open'); n.setAttribute('aria-expanded', 'true'); chipTitle(n, true);
+    var full = c && c.full ? c.full : {}, box = el('span', { class: 'ck-full' }), body = el('span', { class: 'ck-body' });
+    var hb = full.before !== null && full.before !== undefined, ha = full.after !== null && full.after !== undefined, mk = hb && ha ? chipMarks(full.before, full.after) : null;
+    if (hb) body.append(chipSide('ck-b', 'Before', full.before, mk && mk.before));
+    if (ha) body.append(chipSide('ck-a', 'After', full.after, mk && mk.after));
+    box.append(body); n.append(box);
+    if (reduced()) { box.classList.add('on'); if (after) after(); return; }
+    void n.offsetHeight;
+    box.classList.add('on');
+    chipEnd(n, function () { if (after) after(); });
+  }
+  function chipText(c) { return [c.kind, segText(c.lead), segText(c.label), c.before || c.after ? (c.before ? segText(c.before) : '\u2205') + ' \u2192 ' + (c.after ? segText(c.after) : '\u2205') : '', c.count > 1 ? '\u00d7' + c.count : '', c.follow > 0 ? '+' + c.follow : ''].filter(Boolean).join(' '); }
+  /* a grey chip for a part not compared (or a change list that failed): its noun, and the detail on hover */
+  function caveatChip(text, detail) {
+    var a = { class: 'chipfold chipcav' }; if (detail) { a.title = detail; a.tabindex = '0'; a.role = 'button'; a['aria-expanded'] = 'false'; }
+    var n = el('span', a, text);
+    /* the detail, read in full on a click (it is a browser tooltip otherwise) */
+    if (detail) n.addEventListener('click', function () {
+      if (hasCls(n, 'open')) { n.classList.remove('open'); n.setAttribute('aria-expanded', 'false'); chipTitle(n, false); Array.prototype.slice.call(n.children || []).forEach(function (k) { if (hasCls(k, 'ck-full') && n.removeChild) n.removeChild(k); }); return; }
+      n.classList.add('open'); n.setAttribute('aria-expanded', 'true'); chipTitle(n, true); n.append(el('span', { class: 'ck-full ck-detail' }, detail));
+    });
+    return n;
+  }
+  /* A header chip of a step with no pictures expands in place to the full values. */
+  function headChipPress(c, n) { if (chipIsOpen(n)) chipFold(n); else chipOpen(n, c); }
+  /* what the marks and the header row say of one change */
+  function markInfo(it, no) {
+    var c = it.chip || {}, full = c.full || { before: null, after: null }, lead = segText(c.lead), lab = segText(c.label), nm = lab ? { name: lead, place: lab } : VT.placeName(lead);
+    var t = it.comment || {}; if (!it.chip) { nm = VT.placeName(t.head || 'Changed'); full = { before: t.before || null, after: t.after || null }; }
+    var real = it.boxes.filter(function (b) { return !hasCls(b, 'named'); }), gone = real.length ? !real.some(function (b) { return b.getAttribute('data-side') === 'after'; }) : full.after === null && full.before !== null;
+    if (it.change.region) nm = { name: t.head, place: '' };
+    return { no: no, mirror: !!it.change.still, name: nm.name || 'Changed', place: nm.place, before: full.before, after: full.after, count: c.count || 1, error: c.error || null, gone: gone, title: it.title || '', word: c.kind && c.kind !== 'content' && full.before === null && full.after === null ? c.kind : '',
+      say: no + ': ' + (it.chip ? chipText(c) : it.change.region ? t.head : cfText(it.comment)), boxes: [], words: [] };
+  }
+  /* The header row of a step with pictures: every change on it, numbered as its mark is, in the marks' order. Two lines at most until asked: the picture needs the room */
+  function paintMarkRow(view) {
+    var row = $('chiprow'), ch = view.chips || { folded: [], caveats: [], split: null }, head = [], out = []; if (!row) return;
+    row.textContent = ''; CF.head = {};
+    CF.order.forEach(function (id) {
+      var it = CF.items[id], n = el('button', { type: 'button', class: 'mkhc' + (it.info.error ? ' err' : ''), 'data-change': id, 'aria-pressed': 'false', 'aria-label': it.info.say }, MK ? MK.nameRow(id) : it.info.name);
+      if (it.title) n.setAttribute('title', it.title);
+      n.addEventListener('click', function (e) { var s = MK ? MK.state() : { sel: null, open: false }; if (s.sel === id && (s.open || !MK.openable(id))) { dropFocus(); return; } if (e && e.detail > 1) return; focusOn(id, { open: true, reveal: true }); });
+      n.addEventListener('mouseenter', function () { hvSet(it); }); n.addEventListener('mouseleave', hvClear); n.addEventListener('focus', function () { hvSet(it); }); n.addEventListener('blur', hvClear);
+      CF.head[id] = n; head.push(n); row.append(n);
+    });
+    /* what the row does not hold: changes that follow from another and show nowhere, the ones the connector counted but did not list, the parts not compared */
+    var quiet = (view.items || []).filter(function (i) { return CF.order.indexOf(i.id) < 0; }).length, more = ch.split && ch.split.folded ? ch.split.folded.more : 0;
+    if (quiet && !view.pending) out.push('+' + quiet); if (more > 0) out.push('+' + more + ' not listed');
+    var tail = []; if (out.length) tail.push(el('span', { class: 'chipfold' }, out.join(' \u00b7 ')));
+    (ch.caveats || []).forEach(function (k) { tail.push(caveatChip(k.text, k.detail)); });
+    tail.forEach(function (n) { row.append(n); });
+    row.hidden = !head.length && !tail.length; if (row.hidden) return;
+    foldRow(row, head);
+  }
+  var ROWOPEN = null;
+  function foldRow(row, head) {
+    if (!head.length || typeof head[0].offsetTop !== 'number' || ROWOPEN === splitStop) return;
+    var lines = [], last = -1; head.forEach(function (n, i) { if (n.offsetTop > last + 4) { last = n.offsetTop; lines.push(i); } });
+    if (lines.length < 3) return;
+    var keep = lines[2], b = el('button', { type: 'button', class: 'mkhc more' }), say = function () { b.textContent = '+' + (head.length - keep) + ' more'; };
+    b.addEventListener('click', function () { ROWOPEN = splitStop; head.forEach(function (n) { n.hidden = false; }); b.remove(); fitColumns(); });
+    head.forEach(function (n, i) { n.hidden = i >= keep; }); say(); row.insertBefore(b, head[head.length - 1].nextSibling);
+    var end = row.children[row.children.length - 1]; while (keep > 1 && end.offsetTop > head[lines[1]].offsetTop + 8) { head[--keep].hidden = true; say(); }
+  }
+  /* the step's header row: its open chips, then one grey folded line. Hovering an open chip shows its boxes and refs when it has any */
+  function paintChipRow(view) {
+    var row = $('chiprow'); if (!row) return;
+    row.textContent = '';
+    var ch = view && (view.v2 || view.released) ? view.chips : null;
+    var cav = ch && ch.caveats ? ch.caveats : [];
+    if (!ch || (!ch.open.length && !ch.folded.length && !cav.length)) { row.hidden = true; return; }
+    row.hidden = false;
+    ch.open.forEach(function (c) {
+      var n = chipNode(c); chipButton(n);
+      var show = function () { var it = CF.items[c.id]; if (it) hvSet(it); };
+      n.addEventListener('click', function () { headChipPress(c, n); });
+      n.addEventListener('keydown', function (e) { if (e && (e.key === 'Enter' || e.key === ' ') && !e.metaKey && !e.ctrlKey) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); headChipPress(c, n); } });
+      n.addEventListener('mouseenter', show); n.addEventListener('focus', show);
+      n.addEventListener('mouseleave', function () { hvClear(); }); n.addEventListener('blur', function () { hvClear(); });
+      row.append(n);
+    });
+    if (ch.folded.length) row.append(el('span', { class: 'chipfold' }, ch.folded.join(' \u00b7 ')));
+    cav.forEach(function (k) { row.append(caveatChip(k.text, k.detail)); });
   }
   /* the drawn box of every rect box of the changes, per side and picture (VT.drawBoxes): a Map from the box to its percent rect, or to null
      when it draws as part of an earlier box of its change. `mountOf(paneId)` gives the picture's { w, h }, or null when it is not on show. */
+  /* every picture on the stage, the before's column then the after's, in column order */
+  function markPages() {
+    var out = [];
+    ['vb', 'va'].forEach(function (id) { var v = $(id); if (!v || !v.querySelectorAll) return; Array.prototype.forEach.call(v.querySelectorAll('.pagewrap'), function (w) {
+      var im = w.children && w.children[0], W = Number(im && im.getAttribute && im.getAttribute('width')) || 0, H = Number(im && im.getAttribute && im.getAttribute('height')) || 0, vw = w.closest ? w.closest('.vw[data-pane]') : null;
+      if (W > 0 && H > 0 && vw) out.push({ wrap: w, side: id === 'va' ? 'after' : 'before', key: paneKey({ id: vw.getAttribute('data-pane') }), W: W, H: H });
+    }); });
+    return out;
+  }
+  /* The changes a step with pictures shows, numbered in reading order: those with a place on a picture, then the open ones that have none. */
+  function numberChanges(view, pics) {
+    CF.order = []; CF.last = null; if (!pics.length) return;
+    var open = {}; ((view.chips && view.chips.open) || []).forEach(function (c) { open[c.id] = true; });
+    var rows = {}, nth = { before: 0, after: 0 }, min = Infinity; pics.forEach(function (p) { p.row = nth[p.side]++; rows[p.side + p.key] = p.row; });
+    var list = view.items.filter(function (c) { var it = CF.items[c.id]; return it && (it.at.some(function (a) { return !a.named; }) || open[c.id]); }), spots = list.map(function (c) {
+      var at = CF.items[c.id].at.filter(function (a) { return !a.named && a.page >= 0; }), a = at.filter(function (x) { return pics[x.page].side === 'after'; })[0] || at[0];
+      at.forEach(function (x) { min = Math.min(min, x.r.w, x.r.h); });
+      return a ? { id: c.id, page: pics[a.page].row, x: a.r.x, y: a.r.y } : { id: c.id, page: null };
+    });
+    CF.order = VT.readingOrder(spots, min === Infinity ? 0 : min * 0.5);
+    var infos = {}; CF.order.forEach(function (id, k) { var it = CF.items[id], f = it.info = markInfo(it, k + 1); f.boxes = it.at.filter(function (a) { return a.page >= 0; }); f.words = it.wordsAt || []; infos[id] = f; });
+    if (MK) { MK.intro(CF.drawIn); MK.build({ pages: pics, changes: infos, order: CF.order }); }
+    rove(null); paintMarkRow(view);
+  }
   function drawnBoxes(changes, mountOf) {
     var per = {}, res = new Map();
     (changes || []).forEach(function (ch) {
@@ -2872,8 +3701,8 @@
       });
     });
     Object.keys(per).forEach(function (k) {
-      var g = per[k], m = mountOf(g.pane), d = VT.drawBoxes(g.list, m.w, m.h);
-      g.boxes.forEach(function (b, i) { res.set(b, d[i]); });
+      var g = per[k], m = mountOf(g.pane), d = VT.mergeBoxes(g.list, m.w, m.h); g.boxes.forEach(function (b) { res.set(b, null); });
+      d.forEach(function (q) { var x0 = Math.max(0, q.x0), y0 = Math.max(0, q.y0), x1 = Math.min(m.w, q.x1), y1 = Math.min(m.h, q.y1); if (!(x1 > x0) || !(y1 > y0)) return; res.set(g.boxes[q.i], { px: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, left: 100 * x0 / m.w, top: 100 * y0 / m.h, width: 100 * (x1 - x0) / m.w, height: 100 * (y1 - y0) / m.h }); });
     });
     return res;
   }
@@ -2895,37 +3724,61 @@
         [m.pw].forEach(function (host) { if (host) Array.prototype.slice.call(host.children).filter(function (c) { return hasCls(c, 'bx') && !hasCls(c, 'cf'); }).forEach(function (c) { if (host.removeChild) host.removeChild(c); }); });
       });
     });
-    var entries = [], drawn = drawnBoxes(changes, function (pid) { var m = mounts[pid]; return m && m.pw && m.w > 0 && m.h > 0 ? m : null; });
+    var pics = markPages(), entries = [], drawn = drawnBoxes(changes, function (pid) { var m = mounts[pid]; return m && m.pw && m.w > 0 && m.h > 0 ? m : null; });
     changes.forEach(function (ch) {
-      var it = { id: ch.id, change: ch, boxes: [], comment: ch.comment, missing: [] }, mounted = { before: false, after: false };
+      var it = { id: ch.id, change: ch, at: [], words: [], boxes: [], comment: ch.comment, missing: [], chip: ch.chip, title: ch.title, refNodes: [] }, mounted = { before: false, after: false };
+      /* a v2 change's refs: outlines of the boxes it reads or points at, shown while the change is hovered or focused */
+      (ch.refs || []).forEach(function (r) {
+        var m = mounts[r.pane]; if (!m || !m.pw || !(m.w > 0) || !(m.h > 0)) return;
+        var pr = VT.padBox(r.rect, m.w, m.h), rn = el('div', { class: 'bx bxref', 'aria-hidden': 'true', 'data-change': ch.id });
+        rn.style.left = pr.left + '%'; rn.style.top = pr.top + '%'; rn.style.width = pr.width + '%'; rn.style.height = pr.height + '%';
+        m.pw.append(rn); it.refNodes.push(rn);
+      });
       (ch.boxes || []).forEach(function (b) {
         if (b.cell) return; /* a cell box: no pane draws it (the page draws no grid), so it is a Details note */
         /* a line box: drawn only where a text pane really marked its line (the anchor fillSide found for it) */
-        if (b.line != null) { var li = boxes.indexOf(b); if (li >= 0 && (b.side === 'before' ? fb : fa)[li]) mounted[b.side] = true; return; }
-        var m = mounts[b.pane], node = null;
+        var node = null;
+        if (b.line != null) {
+          var li = boxes.indexOf(b), td = li >= 0 ? (b.side === 'before' ? fb : fa)[li] || null : null;
+          if (td) mounted[b.side] = true;
+          /* a v2 change's marked line is its box, and takes the chip tag like a rect box (a v1 line stays the pane's highlight only) */
+          if (!td || !it.chip || it.boxes.indexOf(td) >= 0) return;
+          node = td;
+        }
+        var m = b.line != null ? null : mounts[b.pane];
         if (m && b.rect && m.pw && m.w > 0 && m.h > 0) {
           /* a box drawn as part of an earlier box of its change (drawBoxes merged them) adds its highlights only */
           var pb = drawn.has(b) ? drawn.get(b) : VT.padBox(b.rect, m.w, m.h);
           if (pb) {
-            node = el('div', { class: CF.drawIn ? 'bx cf cf-in' : 'bx cf' });
+            /* `named`: the place where a thing that is not on this side went in or came out. It has no mark, only its place when the change is in focus */
+            node = el('div', { class: 'bx cf' + (b.absent || b.hatch ? ' named' : '') + (pb.px.w * 60 < m.w || pb.px.h * 60 < m.w ? ' tiny' : '') });
+            it.at.push({ page: pics.map(function (x) { return x.wrap; }).indexOf(m.pw), r: pb.px, node: node, named: !!(b.absent || b.hatch) });
+            /* the connector's caption, drawn as text beside the box */
+            if (b.caption) node.append(el('span', { class: 'bxcap', 'aria-hidden': 'true' }, b.caption));
             node.style.left = pb.left + '%'; node.style.top = pb.top + '%'; node.style.width = pb.width + '%'; node.style.height = pb.height + '%';
           } else mounted[b.side] = true;
           (b.highlights || []).forEach(function (h) {
             var hl = el('div', { class: 'hl cf-hl', 'data-change': ch.id });
             hl.style.left = (100 * h.x / m.w) + '%'; hl.style.top = (100 * h.y / m.h) + '%'; hl.style.width = (100 * h.w / m.w) + '%'; hl.style.height = (100 * h.h / m.h) + '%';
-            m.pw.append(hl);
+            m.pw.append(hl); it.words.push(hl); it.wordsAt = (it.wordsAt || []).concat({ page: pics.map(function (x) { return x.wrap; }).indexOf(m.pw), r: h });
           });
           if (node) m.pw.append(node);
         }
         if (!node) return;
-        node.setAttribute('data-change', ch.id); node.setAttribute('data-side', b.side); node.setAttribute('tabindex', '0'); node.setAttribute('role', 'button'); node.setAttribute('aria-label', 'Show this change: ' + cfText(it.comment));
+        node.setAttribute('data-change', ch.id); node.setAttribute('data-side', b.side); node.setAttribute('tabindex', '0'); node.setAttribute('role', 'button'); node.setAttribute('aria-label', it.chip ? chipText(it.chip) : 'Show this change: ' + cfText(it.comment));
         it.boxes.push(node); mounted[b.side] = true;
+        /* a click puts the change in focus, with the before beside the after */
+        node.addEventListener('click', function (e) { if (CF.order.indexOf(ch.id) >= 0) pressChange(ch.id, { node: node, at: { x: e && e.clientX, y: e && e.clientY }, event: e }); });
+        /* Enter goes one step in each time: the focus, its chip, the chip's other view. Esc comes back */
+        node.addEventListener('keydown', function (e) { if (e && e.key === 'Enter' && !e.metaKey && !e.ctrlKey && CF.order.indexOf(ch.id) >= 0 && !regionCtx()) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); if (CF.pinId !== ch.id) { focusOn(ch.id, { node: node }); return; } if (MK) { if (MK.state().open) MK.swap(); else MK.toggle(); } } });
       });
-      it.missing = VT.missingSides(ch, mounted, changes);
+      /* a v2 change that shows on no picture is an open chip (the core's rule), never a note */
+      it.missing = view.v2 || ch.region ? [] : VT.missingSides(ch, mounted, changes);
       CF.items[ch.id] = it;
       it.boxes.forEach(function (n) { hvBind(n, it, false); });
       if (it.missing.length) entries.push(it);
     });
+    numberChanges(view, pics);
     if (!CF.svg) { CF.svg = mk('svg', { class: 'cf-line', 'aria-hidden': 'true' }); stage.append(CF.svg); }
     if (CF.svg.parentNode !== stage) stage.append(CF.svg);
     /* every change that shows on no side of a picture is a note of this step in the Details panel, with its comment and why (drawView records CF.miss) */
@@ -3006,7 +3859,7 @@
      (any non-2xx, or a failed call) the in-page state stands. */
   var cleanOn = false, cleanT = 0, FADE_MS = 200;
   function bodyCls(c, on) { document.body.classList[on ? 'add' : 'remove'](c); }
-  function paintClean() { bodyCls('cout', false); bodyCls('cin', false); clearTimeout(cleanT); bodyCls('clean', cleanOn); if (cleanOn) hvClear(); $('cleanbtn').setAttribute('aria-pressed', String(cleanOn)); }
+  function paintClean() { bodyCls('cout', false); bodyCls('cin', false); clearTimeout(cleanT); bodyCls('clean', cleanOn); if (cleanOn) { dropFocus(); hvClear(); } $('cleanbtn').setAttribute('aria-pressed', String(cleanOn)); }
   /* The fade: going clean, the notes, leaders and boxes fade out (cout) while still laid out, and the clean class lands when the fade ends. Coming back, the class
      goes first, the leaders are drawn again at the restored geometry (the panes were wider while clean), and everything fades in (cin). */
   function setClean(on) {
@@ -3030,7 +3883,7 @@
      from the bar, grouped by step and deduplicated; none of them sits in the page flow. Notes belong to file steps only: they come from a file step's view or its
      model row, so a message, a brief or a call header has none. A step's notes are judged from its view when it is fetched, and replaced by what the page really
      drew when the step is drawn. Opening the panel reads the file steps not read yet, one at a time. Genuine file problems stay inline as warnings. */
-  var DET = { byStep: {}, exact: {}, open: false, ctl: null };
+  var DET = { byStep: {}, exact: {}, chips: {}, open: false, ctl: null };
   function detStopOfKey(key) { for (var i = 0; i < STOPS.length; i++) if (STOPS[i].change && STOPS[i].change.key === key) return STOPS[i]; return null; }
   function detRecord(stepId, notes, exact) {
     if (!stepId || (!exact && DET.exact[stepId])) return;
@@ -3038,7 +3891,7 @@
     paintDetails();
   }
   /* a fetched view, before its step is drawn (a whole-file view of the Files view is not a step's view) */
-  function detFromView(rc, view) { if (!rc || /#whole-/.test(String(rc.key))) return; var s = detStopOfKey(rc.key); if (s) detRecord(s.id, VT.stepNotes(view), false); }
+  function detFromView(rc, view) { if (!rc || /#whole-/.test(String(rc.key))) return; var s = detStopOfKey(rc.key); if (s) { DET.chips[s.id] = !!(view && view.v2); detRecord(s.id, VT.stepNotes(view), false); } }
   /* the file steps on show whose view is still to read */
   /* the Details panel and its count speak only of what is on screen: the file step on show, or a call header's own files; a request, a message, an opened
      commands view or the Files view has none */
@@ -3073,7 +3926,7 @@
     box.textContent = '';
     var left = detUnread().length;
     if (left) box.append(el('div', { class: 'detwait' }, loading('Reading ' + left + (left === 1 ? ' more step' : ' more steps'))));
-    if (!r.count && !left) { var gi = $('detissues'); if (!gi || gi.hidden) box.append(el('p', { class: 'detnone' }, 'Nothing logged.')); return; }
+    if (!r.count && !left) { var gi = $('detissues'), chipsOnly = detScope().length > 0 && detScope().every(function (s) { return DET.chips[s.id]; }); if ((!gi || gi.hidden) && !chipsOnly) box.append(el('p', { class: 'detnone' }, 'Nothing logged.')); return; }
     var ol = el('ol', { class: 'detlog' });
     r.entries.forEach(function (e) {
       var steps = el('span', { class: 'detsteps' });
@@ -3096,7 +3949,7 @@
       if (ctl.signal.aborted) return;
       var s = detUnread()[0];
       if (!s) { DET.ctl = null; paintDetails(); return; }
-      fetchViewNow(s.change, ctl.signal, true).then(function (v) { if (!DET.byStep[s.id]) detRecord(s.id, VT.stepNotes(v), false); next(); }, function () { if (!ctl.signal.aborted) { detRecord(s.id, [], false); next(); } });
+      fetchViewNow(s.change, ctl.signal, true).then(function (v) { DET.chips[s.id] = !!(v && v.v2); if (!DET.byStep[s.id]) detRecord(s.id, VT.stepNotes(v), false); next(); }, function () { if (!ctl.signal.aborted) { detRecord(s.id, [], false); next(); } });
     })();
   }
   function setDetails(open, refocus) {
@@ -3120,6 +3973,12 @@
   /* The settings menu: one icon in the bar opens a small menu of toggles, upward. It is a disclosure, not a dialog: no focus trap, Escape and a click outside close it,
      and every shortcut key keeps working with it open. More options are one more .setopt button in #setmenu. */
   var MENU = false;
+  /* Esc folds an expanded chip first: the header's and the pinned callout's */
+  function foldChips() {
+    var any = false, row = $('chiprow');
+    Array.prototype.slice.call((row && row.children) || []).forEach(function (n) { if (chipIsOpen(n) || (hasCls(n, 'open') && !hasCls(n, 'chip2'))) { if (hasCls(n, 'chip2')) chipFold(n); else { n.classList.remove('open'); Array.prototype.slice.call(n.children || []).forEach(function (k) { if (hasCls(k, 'ck-full') && n.removeChild) n.removeChild(k); }); } any = true; } });
+    return any;
+  }
   function menuOpen() { return MENU; }
   function setMenu(open, refocus) {
     var m = $('setmenu'), b = $('setbtn'); if (!m || !b) return;
@@ -3127,10 +3986,13 @@
     if (!open && refocus && b.focus) b.focus();
   }
   $('setbtn').addEventListener('click', function (e) { if (e && e.stopPropagation) e.stopPropagation(); setMenu(!menuOpen(), false); });
-  var SETIDS = { setwrap: 1, setbtn: 1, setmenu: 1, railorder: 1, cleanbtn: 1, quietbtn: 1, themelight: 1, themedark: 1, themeauto: 1 };
+  var SETIDS = { setwrap: 1, setbtn: 1, setmenu: 1, railorder: 1, sbsbtn: 1, cleanbtn: 1, quietbtn: 1, themelight: 1, themedark: 1, themeauto: 1 };
   function inSettings(t) { for (; t; t = t.parentNode) { var id = t.getAttribute && t.getAttribute('id'); if (id && SETIDS[id]) return true; } return false; }
   addEventListener('click', function (e) { if (menuOpen() && !inSettings(e && e.target)) setMenu(false, false); });
   { var ob = $('railorder'); if (ob) ob.addEventListener('click', function () { setOrder(!NEWEST); }); }
+  { var sb = $('sbsbtn'); if (sb) sb.addEventListener('click', function () { setSBS(!SBS); }); }
+  { var cb = $('splitclose'); if (cb) cb.addEventListener('click', function () { closeSplit(); }); }
+  { var bn = $('lbn'); if (bn) bn.addEventListener('click', function () { openSplit(); }); }
   { var qb = $('quietbtn'); if (qb) qb.addEventListener('click', function () { setShowQuiet(!SHOWQUIET); }); }
   ['light', 'dark', 'auto'].forEach(function (t) { var tb = $('theme' + t); if (tb) tb.addEventListener('click', function () { setTheme(t); }); });
   paintTheme(); paintQuietOpt();
@@ -3142,22 +4004,33 @@
   addEventListener('keydown', function (e) {
     if (typing(e.target)) return;
     if (zoomKeyed(e)) { e.preventDefault(); return; }
+    /* Escape closes the top thing first, one for each press: a menu or panel, the note being written (its words are kept), the comment, an opened chip, the frost, the before */
     if (e.key === 'Escape' && menuOpen()) { setMenu(false, true); e.preventDefault(); return; }
+    /* the sign-off question sits over the panel and takes its own Escape; a panel still on its way is called off */
+    if (e.key === 'Escape' && !$('subdlg').open && ($('sbout').hidden ? sbOpening : sbBody)) { if ($('sbout').hidden) emptyPrompt(); else sbEsc(); e.preventDefault(); return; }
     if (e.key === 'Escape' && DET.open) { setDetails(false, true); e.preventDefault(); return; }
     if (e.key === 'Escape' && RAILOPEN) { setRail(false, true); e.preventDefault(); return; }
+    if (e.key === 'Escape' && !$('pcomp').hidden && failFor) { cancelFail(); e.preventDefault(); return; }
+    if (e.key === 'Escape' && noteFor !== null && !$('ncomp').hidden) { closeNote(); noteSay(''); e.preventDefault(); return; }
+    if (e.key === 'Escape' && NP.open) { npSet(false); e.preventDefault(); return; }
+    if (e.key === 'Escape' && (foldChips() || backOne())) { e.preventDefault(); return; }
+    if ((e.key === ' ' || e.key === 'PageDown' || e.key === 'PageUp') && columnKey(e)) { e.preventDefault(); return; }
     var onTab = e.target && e.target.classList && e.target.classList.contains('tab');
     if (onTab && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { stepSheet(e.key === 'ArrowRight' ? 1 : -1, e.target.parentNode && e.target.parentNode.id === 'ta' ? 'after' : 'before'); e.preventDefault(); return; }
     if (e.key === ']' || e.key === '[') { if (stepSheet(e.key === ']' ? 1 : -1, null)) e.preventDefault(); return; }
     /* The verdict keys work in both views (the bar judges the step on show). P passes and moves on, F opens the fail note, U undoes the last verdict while its bar
        shows (else it clears the verdict of the step on show), Escape closes the open fail note, Cmd/Ctrl+Enter saves it (else takes the bar's sign-off or send-back). */
     var k = typeof e.key === 'string' && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey ? e.key.toLowerCase() : '';
-    if (e.key === 'Escape' && !$('pcomp').hidden && failFor) { cancelFail(); e.preventDefault(); return; }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      if (e.repeat) { e.preventDefault(); return; }
       if (!$('pcomp').hidden && failFor) saveFail(); else if (!$('pbact').hidden && !$('pbact').disabled) $('pbact').click(); else return;
       e.preventDefault(); return;
     }
+    /* one press, one step: a key held down repeats, and a repeat judges nothing */
+    if (e.repeat && (k === 'p' || k === 'f' || k === 'u')) { e.preventDefault(); return; }
     if (k === 'p' && REVOK && verdictStop()) { if (holdsAll('passed')) moveOn(cur); else setVerdict('passed', '', true); e.preventDefault(); return; }
-    if (k === 'f' && REVOK && verdictStop()) { startFail(); e.preventDefault(); return; }
+    /* F on a step already failed opens its saved note for editing, as a click on the note does (editSaved); anywhere else it opens a new one */
+    if (k === 'f' && REVOK && verdictStop()) { heldF = true; var fst = verdictStop(); if (!fst.hdr && revOf(fst).status === 'failed') editSaved(); else startFail(); e.preventDefault(); return; }
     /* Change stepping: N next, B back (P is the verdict Pass). Not in the Files view, not with a fail or note box open (the Point tool), not while typing (returned above). */
     if ((k === 'n' || k === 'b') && mode !== 'files' && !QV && !regionCtx() && stepChange(k === 'n' ? 1 : -1)) { e.preventDefault(); return; }
     if (k === 'u' && !QV && (LAST || canClear())) { if (LAST) undo(); else setVerdict('not_reviewed', '', false); e.preventDefault(); return; }
@@ -3206,32 +4079,42 @@
   tick(); var ticker = setInterval(tick, 1000);
   /* The page follows a task whose agent is still working. The model carries `live`; while it is true the page asks again about every 1 s,
      with the ETag of the answer it holds (a 304 changes nothing and draws nothing). When `live` turns false it goes on asking every 3 s, so the next turn
-     of an open page appears without a reload; only 30 failures in a row stop it for good. A hidden tab
+     of an open page appears without a reload. 30 failures in a row mean CoCheck is out of reach: a line under the header says the page has stopped
+     following the agent and that a reload resumes it, and the page goes on asking every 15 s; the first answer takes the line away and the usual
+     asking resumes (before the first paint, 30 failures still end it with the page's own message). A hidden tab
      asks nothing and asks once when it shows again. A new answer is merged in place: the step on show, the file and version on show, the view
      and every scroll position stay, and a pane is drawn again only when what it shows changed. */
-  var LIVE = { on: false, etag: null, timer: null, busy: false, fails: 0, quiet: 0, dead: false, armed: false }, POLL_MS = 1000, SLOW_POLL_MS = 3000, MAX_FAILS = 30, booted = false;
+  var LIVE = { on: false, etag: null, timer: null, busy: false, fails: 0, quiet: 0, dead: false, armed: false, lost: false }, POLL_MS = 1000, SLOW_POLL_MS = 3000, LOST_POLL_MS = 15000, MAX_FAILS = 30, booted = false;
   function tabHidden() { return typeof document !== 'undefined' && (document.hidden === true || document.visibilityState === 'hidden'); }
   function etagOf(r) { return r && r.headers && typeof r.headers.get === 'function' ? r.headers.get('etag') : null; }
-  function paintLive() { var b = $('livebanner'); if (b) { b.hidden = !LIVE.on; b.textContent = 'Agent still working' + (LIVE.quiet ? ' (quiet for ' + LIVE.quiet + ' min)' : ''); } if (FV && FV.setLive) FV.setLive(LIVE.on); }
+  function paintLive() {
+    var b = $('livebanner');
+    if (b) { b.hidden = !LIVE.on || LIVE.lost; b.textContent = 'Agent still working' + (LIVE.quiet ? ' (quiet for ' + LIVE.quiet + ' min)' : ''); }
+    setTrouble('lost', LIVE.lost ? 'CoCheck lost touch with this task, so this page has stopped following the agent’s work. Reload the page to resume.' : null);
+    if (FV && FV.setLive) FV.setLive(LIVE.on);
+  }
   function clearPoll() { if (LIVE.timer !== null) clearTimeout(LIVE.timer); LIVE.timer = null; }
   function schedulePoll() {
     clearPoll(); LIVE.armed = true;
     if (LIVE.dead || tabHidden() || typeof setTimeout !== 'function') return;
-    LIVE.timer = setTimeout(poll, LIVE.on && !LIVE.quiet ? POLL_MS : SLOW_POLL_MS);
+    LIVE.timer = setTimeout(poll, LIVE.lost ? LOST_POLL_MS : LIVE.on && !LIVE.quiet ? POLL_MS : SLOW_POLL_MS);
     if (LIVE.timer && typeof LIVE.timer.unref === 'function') LIVE.timer.unref(); /* a test runner under Node may exit with the page open; a browser timer is a number */
   }
+  /* out of reach after the first paint: say so, keep asking slowly; an answer (a 304 too) is contact again */
+  function loseTouch() { if (!booted) { stopLive(); return; } if (!LIVE.lost) { LIVE.lost = true; paintLive(); } }
+  function regainTouch() { if (LIVE.lost) { LIVE.lost = false; paintLive(); } }
   function stopLive() { LIVE.on = false; LIVE.dead = true; LIVE.quiet = 0; clearPoll(); paintLive(); if (!booted && LIVE.fails >= MAX_FAILS) noRail("CoCheck lost touch with this task. Reload the page to try again."); }
   function poll() {
     LIVE.timer = null;
     if (LIVE.dead || tabHidden() || LIVE.busy) return;
-    LIVE.busy = true;
+    LIVE.busy = true; var gen = writeGen;
     var init = { headers: { accept: 'application/json' } }; if (LIVE.etag) init.headers['if-none-match'] = LIVE.etag;
     fetch(withToken('/timeline/' + task + '/review/model'), init).then(function (r) {
       if (r.status === 304) return null;
       if (!r.ok) throw new Error('model ' + r.status);
       var tag = etagOf(r); return r.json().then(function (m) { return { m: m, tag: tag }; });
-    }).then(function (x) { LIVE.fails = 0; if (x) { LIVE.etag = x.tag; applyModel(x.m); } }, function () { if (++LIVE.fails >= MAX_FAILS) stopLive(); })
-      .then(function () { LIVE.busy = false; schedulePoll(); });
+    }).then(function (x) { LIVE.fails = 0; regainTouch(); if (x) { /* an answer that crossed a save of this tab may hold the old name: the one on show stays, and the next ask reads it all again */ var crossed = writing > 0 || gen !== writeGen; if (crossed) x.m.name = GIVEN; LIVE.etag = crossed ? null : x.tag; applyModel(x.m); } }, function () { if (++LIVE.fails >= MAX_FAILS) loseTouch(); })
+      .then(function () { LIVE.busy = false; statusTick(); schedulePoll(); });
   }
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', function () { clearPoll(); if (!tabHidden() && LIVE.armed && !LIVE.dead) poll(); });
   function fileKey(f) { return f ? f.ref || f.file : null; }
@@ -3247,6 +4130,34 @@
     SCROLLERS.forEach(function (id) { var e = $(id), v = sc.el[id]; if (id === 'scroller' && NEWEST && railKept) return; if (e && v) { e.scrollTop = v[0]; e.scrollLeft = v[1]; } });
     if ((window.pageYOffset || 0) !== sc.y && typeof window.scrollTo === 'function') window.scrollTo(sc.x, sc.y);
   }
+  /* The session's name: the one the person gave it, else the first request, else "Task N". A click turns it into a box: Enter or leaving it saves, Escape does not, and an empty box
+     takes the person's name back. The sessions list shows the same given name. */
+  var AUTONAME = null, GIVEN = null, NAMEWAS = '', pressing = false, TASKN = $('taskname').textContent;
+  function paintName(given) {
+    GIVEN = typeof given === 'string' && given ? given : null;
+    $('taskname').textContent = GIVEN || (AUTONAME ? AUTONAME.name : TASKN);
+    $('taskname').title = (GIVEN || (AUTONAME ? AUTONAME.full : TASKN)) + '\n\nClick to rename';
+  }
+  function nameDone(save) {
+    var box = $('tasknamein'), was = GIVEN, text = box.value.replace(/\s+/g, ' ').trim(); if (box.hidden) return;
+    box.hidden = true; $('taskname').hidden = false;
+    /* left as it was when the box opened: nothing was named, whatever the name has become meanwhile */
+    if (!save || text === NAMEWAS || text === (was || '')) return;
+    paintName(text);
+    wrote(fetch(withToken('/timeline/' + task + '/review/name'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: text }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error ? j.error : 'The name was not saved.'); return j; }); }))
+      .then(function (j) { paintName(j.name); }, function (e) { paintName(was); sbSay((e && e.message) || 'The name was not saved.'); });
+  }
+  $('taskname').addEventListener('click', function () { var box = $('tasknamein'); box.value = NAMEWAS = $('taskname').textContent; $('taskname').hidden = true; box.hidden = false; box.focus(); box.select(); });
+  $('tasknamein').addEventListener('keydown', function (e) { if (composing(e)) return; if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); nameDone(e.key === 'Enter'); $('taskname').focus(); } });
+  /* Leaving the box saves it. Leaving the whole window does not. A press elsewhere closes it only once the press is over, so the button under the pointer does not move away before its click lands */
+  ['pointerdown', 'pointerup', 'pointercancel'].forEach(function (k) { if (typeof window.addEventListener === 'function') window.addEventListener(k, function () { pressing = k === 'pointerdown'; }, true); });
+  $('tasknamein').addEventListener('blur', function () {
+    if (document.activeElement === $('tasknamein')) return;
+    if (!pressing) { nameDone(true); return; }
+    var over = function () { window.removeEventListener('pointerup', over, true); window.removeEventListener('pointercancel', over, true); setTimeout(function () { if (document.activeElement !== $('tasknamein')) nameDone(true); }, 0); };
+    window.addEventListener('pointerup', over, true); window.addEventListener('pointercancel', over, true);
+  });
   /* The home page's shortenRequest (src/home-page.ts), for the task name in the toolbar */
   function shortRequest(text, max) {
     max = max || 64;
@@ -3266,7 +4177,7 @@
     /* the task in words: the first request, shortened as the home page shortens it (first line, cut at a word near 64 characters).
        With no request words on record the heading keeps "Task N". */
     var firstReq = (m.stops || []).filter(function (s) { return s.request && !s.request.missing && String(s.request.text || '').trim(); })[0];
-    if (firstReq) { $('taskname').textContent = shortRequest(firstReq.request.text); $('taskname').title = String(firstReq.request.text); }
+    AUTONAME = firstReq ? { name: shortRequest(firstReq.request.text), full: String(firstReq.request.text) } : null; paintName(m.name);
     FILES = FV && Array.isArray(m.files) ? m.files.filter(function (f) { return f.versions && (f.versions.length || f.source); }) : [];
     var outsideN = FILES.filter(function (f) { return f.outside; }).length; if (outsideN !== outsideSeen) { outsideSeen = outsideN; outsideAsked = false; }
     var CHANGED = FILES.filter(function (f) { return !f.source; }).length;

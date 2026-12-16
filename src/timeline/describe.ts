@@ -1,14 +1,14 @@
 // One plain line per call: what the agent was doing. Pure, rule-based, no model.
 // Sources, first that exists wins:
-//  a. 'words'       the agent's own words recorded for the call (narration)
 //  b. 'description' the short description the agent wrote on the call (Claude Code's `description`)
 //  c. 'label'      CoCheck's plain translation of a non-shell tool call from the call's safe label fields (the tool input, as recorded)
 //  c2. 'tool'      the same translation from the tool name and any input the record holds, when there is no label
 //  d. 'shell'       CoCheck's plain translation of a shell command: its first command word and the files it names
+// What the agent said around a call (its narration) is never the line: it is about the work so far or still to come, not about this call.
 // The raw command is never part of the line, and a shell call never reads its line from the label (whose Bash row holds the command).
 // Lines from c, c2 and d are CoCheck's, and say so.
 
-import { baseName as pathBaseName, words, WORDY, type Call } from "./runs.ts";
+import { baseName as pathBaseName, WORDY, type Call } from "./runs.ts";
 import { isUriSubject } from "../connector/subject.ts";
 import { isShellTool } from "../credit-guard.ts";
 import { toolEntryOf } from "../hosts/index.ts";
@@ -18,14 +18,10 @@ import { isMcpTool, type ToolLabel } from "../tool-label.ts";
 const baseName = (p: unknown): string => (typeof p === "string" && isUriSubject(p) ? p : pathBaseName(p));
 
 /** The rule version a line carries. */
-export const LINE_RULE = "lines/1";
+export const LINE_RULE = "lines/2";
 
-export type LineSource = "words" | "description" | "label" | "tool" | "shell";
+export type LineSource = "description" | "label" | "tool" | "shell";
 
-const firstSentence = (t: string): string => {
-  const m = /^[\s\S]*?[.!?](?=\s|$)/.exec(t);
-  return (m ? m[0] : t).replace(/\s+/g, " ").trim();
-};
 const clip = (s: string, n = 160): string => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 const q = (s: unknown): string => `'${clip(String(s).replace(/\s+/g, " ").trim(), 60)}'`;
 const listOf = (xs: string[], max = 3): string => {
@@ -324,7 +320,7 @@ export function translateTool(tool: unknown, input: unknown, named: string[] = [
 
 // ---- the line ----
 
-type LineCall = Pick<Call, "tool" | "description" | "command" | "named" | "narration" | "input" | "closedBy"> & { background?: boolean } & { host?: string | null } & { error?: string | null } & { toolLabel?: ToolLabel | null };
+type LineCall = Pick<Call, "tool" | "description" | "command" | "named" | "input" | "closedBy"> & { background?: boolean } & { host?: string | null } & { error?: string | null } & { toolLabel?: ToolLabel | null };
 
 // The label's fields as a tool input. `command` is never read from it: only a shell call has one, and a shell call never gets here.
 // A list (paths) reads as its first entry. Null when the label holds no field, so a tool known only by its input field names stays "Used <tool>".
@@ -351,12 +347,8 @@ export interface Line {
 }
 
 export function lineOf(c: LineCall): Line {
-  // The host refused the call before running it: nothing ran, whatever the command or the agent's words say.
+  // The host refused the call before running it: nothing ran, whatever the command says.
   if (c.closedBy === "refused") return { text: REFUSED_LINE, source: isShell(c) ? "shell" : "tool", command: c.command && c.command !== c.tool ? c.command : null };
-  const said = c.narration?.source === "agent" ? words(c.narration.text) : "";
-  // Words with no letter or digit in the line they would show ("." left after a mode label, "...", "-") are not the agent's words; the next source speaks.
-  const saidLine = said ? clip(firstSentence(said), 220) : "";
-  if (WORDY.test(saidLine)) return { text: saidLine, source: "words" };
   // A connector's description is an input value; ledgers written before this fix may hold one.
   if (c.description && WORDY.test(c.description) && !isMcpTool(c.tool ?? undefined)) return { text: c.description.trim(), source: "description" };
   const named = [...(c.named ?? [])];
@@ -409,7 +401,6 @@ export function groupLines(calls: Array<LineCall & { index?: number; id?: string
 }
 
 export const SOURCE_NOTE: Record<LineSource, string> = {
-  words: "the agent's words",
   description: "the agent's short description",
   label: "CoCheck's plain translation, from the tool call's recorded label",
   tool: "CoCheck's plain translation",

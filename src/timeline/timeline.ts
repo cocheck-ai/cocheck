@@ -133,8 +133,8 @@ const realLook: PathLook = {
 
 export interface Line {
   text: string;
-  /** Who said it. A rule-built line is always `cocheck-translation`, never `agent-words`. */
-  source: "user" | "agent-words" | "agent-description" | "cocheck-translation" | "agent-claim";
+  /** Who said it. A rule-built line is always `cocheck-translation`. */
+  source: "user" | "agent-description" | "cocheck-translation" | "agent-claim";
   /** For a translation: what it was built from. */
   basis?: "tool-label" | "tool" | "shell";
   /** The source in words a page can print as is. */
@@ -344,7 +344,6 @@ function highest(rows: Array<{ id: number }>): number {
 }
 
 const SOURCE: Record<LineSource, Pick<Line, "source" | "basis">> = {
-  words: { source: "agent-words" },
   description: { source: "agent-description" },
   label: { source: "cocheck-translation", basis: "tool-label" },
   tool: { source: "cocheck-translation", basis: "tool" },

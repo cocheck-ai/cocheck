@@ -10,12 +10,14 @@
  ],
  "page": [
   {
-   "bodyCards": [
-    "Sheet1!3:3 (added)1 row inserted after row 2 (now row 3)Column D: =B3*C3 filled down",
-    "Sheet1!D61 cell recalculated: formula unchanged, value changedNot in the pictures: values Excel recalculated from a changed input; the input is what is pictured."
-   ],
+   "bodyCards": [],
    "buttons": [],
    "cards": [],
+   "chips": [
+    "✎contentSheet1!3:3",
+    "✎contentSheet1!D6",
+    "Not compared"
+   ],
    "heading": "Changed model.xlsx",
    "index": 0,
    "panes": {

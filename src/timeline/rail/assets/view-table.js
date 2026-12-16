@@ -27,11 +27,12 @@
   }
   /* The hover callout's words: a word-level diff of a change's public `before` and `after` strings, so any connector's change gets it.
      Segments in reading order, { k: 'same' | 'del' | 'add' | 'gap', t }: removed words before the added words that replace them, runs merged, and an
-     unchanged run longer than 2 * DIFF_CTX + 1 words cut to DIFF_CTX words beside each change with one 'gap' (an ellipsis), so the card stays short.
+     unchanged run longer than 2 * DIFF_CTX + 1 words cut to DIFF_CTX words beside each change with one 'gap' (an ellipsis), so the card stays short;
+     a third argument true keeps every word (no gap), for a view that must show the whole value.
      Common ends are trimmed first; the middle is a longest-common-subsequence diff when small enough, else all removed then all added. */
   var DIFF_CTX = 4, DIFF_CELLS = 200000;
   function words(t) { var f = flat(t); return f ? f.split(' ') : []; }
-  function wordDiff(before, after) {
+  function wordDiff(before, after, whole) {
     var a = words(before), b = words(after), ops = [], p = 0, s = 0;
     while (p < a.length && p < b.length && a[p] === b[p]) p++;
     while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
@@ -56,7 +57,7 @@
     for (i = a.length - s; i < a.length; i++) ops.push(['same', a[i]]);
     var runs = [];
     ops.forEach(function (o) { var r = runs[runs.length - 1]; if (r && r.k === o[0]) r.w.push(o[1]); else runs.push({ k: o[0], w: [o[1]] }); });
-    var out = [], changed = runs.some(function (r) { return r.k !== 'same'; }), max = 2 * DIFF_CTX + 1;
+    var out = [], changed = runs.some(function (r) { return r.k !== 'same'; }), max = whole ? Infinity : 2 * DIFF_CTX + 1;
     runs.forEach(function (r, x) {
       if (r.k !== 'same' || !changed || r.w.length <= max) { out.push({ k: r.k, t: r.w.join(' ') }); return; }
       var first = x === 0, last = x === runs.length - 1, gap = { k: 'gap', t: '…' };
@@ -81,25 +82,33 @@
      one over the other (or side by side), touching or overlapping by less than half the smaller one, keep their padding away from each other:
      the shared edge sits midway between them, minus a hair, so the two outlines meet in the gap between the lines and never cross either.
      A box inside another keeps its own padding. Returns, per entry of `list`, the drawn box in percent ({ left, top, width, height }), or null
-     for a box drawn as part of an earlier one of its change. */
-  function drawBoxes(list, w, h) {
-    var P = w * 0.007, items = arr(list), out = items.map(function () { return null; }), groups = [];
-    items.forEach(function (e, i) {
+     for a box drawn as part of an earlier one of its change. `near` is for the regions CoCheck's own picture comparison found: they sit close already
+     and take less padding, and pieces of one line of text (a comma, then a word) join across the gap between words. */
+  /* boxes of one change that overlap or touch become one; { key, i, x0, y0, x1, y1 } in picture pixels, `i` the first entry of `list` each stands for */
+  function mergeBoxes(list, w, h, near) {
+    var P = w * 0.007, rx = near ? w * 0.025 : 2 * P, ry = near ? w * 0.004 : 2 * P, groups = [];
+    arr(list).forEach(function (e, i) {
       var r = e && e.rect; if (!r || !(r.w > 0) || !(r.h > 0) || !(w > 0) || !(h > 0)) return;
       var g = { key: e.key, i: i, x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
       for (var k = 0; k < groups.length; k++) {
         var o = groups[k];
-        if (o.key !== g.key || g.x0 > o.x1 + 2 * P || o.x0 > g.x1 + 2 * P || g.y0 > o.y1 + 2 * P || o.y0 > g.y1 + 2 * P) continue;
+        if (o.key !== g.key || g.x0 > o.x1 + rx || o.x0 > g.x1 + rx || g.y0 > o.y1 + ry || o.y0 > g.y1 + ry) continue;
         o.x0 = Math.min(o.x0, g.x0); o.y0 = Math.min(o.y0, g.y0); o.x1 = Math.max(o.x1, g.x1); o.y1 = Math.max(o.y1, g.y1);
         /* the grown union may now reach another group of the change: fold it in */
         for (var m = groups.length - 1; m >= 0; m--) {
-          var q = groups[m]; if (q === o || q.key !== o.key || q.x0 > o.x1 + 2 * P || o.x0 > q.x1 + 2 * P || q.y0 > o.y1 + 2 * P || o.y0 > q.y1 + 2 * P) continue;
+          var q = groups[m]; if (q === o || q.key !== o.key || q.x0 > o.x1 + rx || o.x0 > q.x1 + rx || q.y0 > o.y1 + ry || o.y0 > q.y1 + ry) continue;
           o.x0 = Math.min(o.x0, q.x0); o.y0 = Math.min(o.y0, q.y0); o.x1 = Math.max(o.x1, q.x1); o.y1 = Math.max(o.y1, q.y1); o.i = Math.min(o.i, q.i); groups.splice(m, 1);
         }
         return;
       }
       groups.push(g);
     });
+    return groups;
+  }
+  function drawBoxes(list, w, h, near) {
+    var P = w * 0.007, out = arr(list).map(function () { return null; }), groups = mergeBoxes(list, w, h, near);
+    /* `near`: regions CoCheck found itself, which sit close around the pixels already */
+    if (near) P = w * 0.003;
     var V = P * PAD_V, pad = groups.map(function (g) { return { x0: Math.max(0, g.x0 - P), y0: Math.max(0, g.y0 - V), x1: Math.min(w, g.x1 + P), y1: Math.min(h, g.y1 + V) }; });
     var hair = P * 0.25;
     function inside(a, b) { return a.x0 >= b.x0 && a.y0 >= b.y0 && a.x1 <= b.x1 && a.y1 <= b.y1; }
@@ -123,6 +132,129 @@
       out[g.i] = { left: 100 * p.x0 / w, top: 100 * p.y0 / h, width: 100 * (p.x1 - p.x0) / w, height: 100 * (p.y1 - p.y0) / h };
     });
     return out;
+  }
+  /* ---------- the marks: numbered corners ----------
+     Pure geometry, in picture pixels or screen pixels as named; marks.js draws with it. A mark is { r: {x,y,w,h} } in picture pixels. */
+  function clampN(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function growR(r, n, m) { var k = m === undefined ? n : m; return { x: r.x - n, y: r.y - k, w: r.w + 2 * n, h: r.h + 2 * k }; }
+  function meetR(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+  function shareR(a, b) { return Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)); }
+  function insideR(a, b) { return a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1; }
+  /* One corner for the whole page, set by its smallest change (`min`, screen pixels): every mark has the same arms, the same thickness. Where the smallest change is
+     only a line of small text high, the arms give way so they never lie on its first or last letters. */
+  function cornerSize(min) {
+    var tight = clampN((min - 12) / 20, 0, 1), L = clampN(min * (0.24 + 0.12 * tight), 3, 16);
+    return { l: L, t: Math.min(4.5, L * 0.46), inset: 1.2 + 1.8 * tight };
+  }
+  /* one corner arm of rect `r` as a solid path: i 0 top left, 1 top right, 2 bottom left, 3 bottom right */
+  function cornerPath(r, i, z) {
+    var L = z.l, t = z.t, sx = i % 2 ? -1 : 1, sy = i > 1 ? -1 : 1, X = i % 2 ? r.x + r.w : r.x, Y = i > 1 ? r.y + r.h : r.y;
+    function P(a, b) { return (X + sx * a).toFixed(2) + ' ' + (Y + sy * b).toFixed(2); }
+    return 'M' + P(0, 0) + 'L' + P(L, 0) + 'L' + P(L, t) + 'L' + P(t, t) + 'L' + P(t, L) + 'L' + P(0, L) + 'Z';
+  }
+  /* The marks of one picture, laid out against each other. Sets on each: depth (how many larger marks hold it), touch (a neighbour is close: it draws inside its own area),
+     kids (the marks inside it, cut out of its fill), q (its area with every shared edge split down the middle). `min` is the smallest change's side, in picture pixels. */
+  function layMarks(list, min) {
+    var near = min * 0.4, big = function (m) { return m.r.w * m.r.h; };
+    list.forEach(function (m) {
+      var o = list.filter(function (x) { return x !== m; });
+      m.depth = o.filter(function (x) { return big(x) > big(m) && insideR(m.r, x.r); }).length;
+      m.touch = o.some(function (x) { return meetR(growR(x.r, near), m.r); });
+      m.kids = o.filter(function (x) { return big(x) < big(m) && insideR(x.r, m.r); });
+      m.q = { x: m.r.x, y: m.r.y, w: m.r.w, h: m.r.h };
+    });
+    for (var i = 0; i < list.length; i++) for (var j = i + 1; j < list.length; j++) {
+      var a = list[i], b = list[j], A = a.r, B = b.r;
+      if (insideR(A, B) || insideR(B, A)) continue;
+      var ox = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x), oy = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y);
+      if (ox < -near || oy < -near) continue;
+      if (oy < ox) {
+        var u = A.y < B.y ? a : b, d = u === a ? b : a, mid = (u.r.y + u.r.h + d.r.y) / 2, e = d.q.y + d.q.h;
+        if (mid - u.q.y > 1 && e - mid > 1) { u.q.h = Math.min(u.q.h, mid - u.q.y); d.q.y = Math.max(d.q.y, mid); d.q.h = e - d.q.y; }
+      } else {
+        var l = A.x < B.x ? a : b, t = l === a ? b : a, mx = (l.r.x + l.r.w + t.r.x) / 2, ex = t.q.x + t.q.w;
+        if (mx - l.q.x > 1 && ex - mx > 1) { l.q.w = Math.min(l.q.w, mx - l.q.x); t.q.x = Math.max(t.q.x, mx); t.q.w = ex - t.q.x; }
+      }
+    }
+    return list;
+  }
+  /* One order for everything: the numbers, the header row, the pulse, the breath, N and B. `spots` is [{ id, page, x, y }], the top left corner of each change's first place
+     (page: its picture's place in the column), null where it has none. Pictures in order; on one, top to bottom then left to right, corners within `slack` of each other
+     being one row; a change with no place comes last, in the order it came. Returns the ids. */
+  function readingOrder(spots, slack) {
+    var on = spots.filter(function (s) { return s.page !== null && s.page !== undefined; }).sort(function (a, b) { return a.page - b.page || a.y - b.y; }), rows = [];
+    on.forEach(function (s) { var l = rows[rows.length - 1]; if (l && l[0].page === s.page && s.y - l[0].y <= slack) l.push(s); else rows.push([s]); });
+    var out = []; rows.forEach(function (l) { l.sort(function (a, b) { return a.x - b.x; }).forEach(function (s) { out.push(s.id); }); });
+    return out.concat(spots.filter(function (s) { return s.page === null || s.page === undefined; }).map(function (s) { return s.id; }));
+  }
+  /* Where a number sits, one rule for every file: slid round its mark, just inside, on the edge and just outside. A place is open when no ink lies under it (`ink` counts it, in
+     screen pixels from the page's corner), no other number is there and it is clear of the corner arms. Of the open places: inside first, then outside, then nearest the
+     top right corner. `list` is [{ f: frame, w: number width, depth, big }] in screen pixels; returns [{ dx, dy }] from each frame's corner, or null for one that fits nowhere on the page. */
+  var NUM_H = 16;
+  function placeNumbers(list, z, page, ink, alone) {
+    var out = list.map(function () { return null; }), taken = [], nh = NUM_H;
+    list.map(function (m, i) { return i; }).sort(function (a, b) { return list[a].f.w * list[a].f.h - list[b].f.w * list[b].f.h; }).forEach(function (i) {
+      var m = list[i], r = m.f, nw = m.w, best = null, pad = z.t + 2;
+      var arms = [0, 1, 2, 3].map(function (k) { return { x: k % 2 ? r.x + r.w - z.l : r.x, y: k > 1 ? r.y + r.h - z.l : r.y, w: z.l, h: z.l }; });
+      function tryAt(x, y, base) {
+        var n = { x: x, y: y, w: nw, h: nh };
+        if (x < page.x - 0.5 || y < page.y - 0.5 || x + nw > page.x + page.w + 0.5 || y + nh > page.y + page.h + 0.5) return;
+        if (taken.some(function (t) { return meetR(growR(t, 2), n); })) return;
+        var c = base + Math.hypot(x + nw - (r.x + r.w), y - r.y) * 0.14;
+        if (best && c >= best.c) return;
+        c += ink({ x: x - 3, y: y - 1, w: nw + 6, h: nh + 2 }) * 60;
+        arms.forEach(function (k) { c += shareR(n, k) * 0.6; });
+        list.forEach(function (o) { if (o === m) return; var holds = o.f.w * o.f.h > r.w * r.h && m.depth > o.depth && meetR(r, o.f); if (!holds) c += shareR(n, o.f) * 0.12; });
+        if (!best || c < best.c) best = { x: x, y: y, c: c };
+      }
+      var xs = [], ys = [], sx = Math.max(3, (r.w - nw) / 60), sy = Math.max(4, (r.h - nh) / 60), x, y;
+      for (x = r.x + r.w - nw; x > r.x; x -= sx) xs.push(x); xs.push(r.x);
+      for (y = r.y; y < r.y + r.h - nh; y += sy) ys.push(y); ys.push(r.y + r.h / 2 - nh / 2);
+      xs.forEach(function (v) {
+        var X = clampN(v, r.x + pad, Math.max(r.x + pad, r.x + r.w - pad - nw));
+        tryAt(X, r.y + Math.min(pad, Math.max(0, (r.h - nh) / 2)), 0); if (r.h > 2 * nh) tryAt(X, r.y + r.h - nh - pad, 2);
+        tryAt(v, r.y - nh - 3, 14); tryAt(v, r.y + r.h + 3, 16);
+      });
+      ys.forEach(function (v) { tryAt(r.x + r.w + 5, v, 9); tryAt(r.x - nw - 5, v, 10); });
+      if (!best) return;
+      if (!alone) taken.push({ x: best.x, y: best.y, w: nw, h: nh });
+      out[i] = { dx: best.x - r.x, dy: best.y - r.y };
+    });
+    return out;
+  }
+  /* A change's name and the place it is in, from its label: "Brownies!A9" is A9 in Brownies, "Part 1 / Box 4 / number 1" Box 4 in Part 1, "Sheet1!3:3" Row 3 in Sheet1. */
+  function placeName(label) {
+    var l = String(label || ''), at = l.lastIndexOf('!'), n = l, pl = '', m;
+    if (at > 0 && at < l.length - 1) { pl = l.slice(0, at); n = l.slice(at + 1); m = /^(\d+):\1$/.exec(n); if (m) n = 'Row ' + m[1]; }
+    else { var a = l.split(' / '); if (a.length > 1) { pl = a[0]; n = a[1]; } }
+    return { name: n ? n.charAt(0).toUpperCase() + n.slice(1) : '', place: pl };
+  }
+  /* The edited text: [{ k: '' | 'del' | 'ins', t }], the kept words once, the old words struck, the new ones after them. One phrase stays one phrase: a kept word between
+     two changes joins them. A value with line breaks, runs of spaces or characters drawn as marks is shown whole on each side, since a word diff would flatten it. */
+  function redline(b, a) {
+    var hb = typeof b === 'string', ha = typeof a === 'string';
+    if (!hb && !ha) return [];
+    if (hb && ha && b === a) return [{ k: '', t: a }];
+    var whole = (hb ? [{ k: 'del', t: b }] : []).concat(ha ? [{ k: 'ins', t: a }] : []);
+    if (!hb || !ha || /^\s|\s$|\s{2}|[\n\r\t]/.test(b) || /^\s|\s$|\s{2}|[\n\r\t]/.test(a)) return whole;
+    if (visibleValue(b).concat(visibleValue(a)).some(function (g) { return g.ws; })) return whole;
+    var x = b.split(' '), y = a.split(' '), n = x.length, m = y.length; if (n * m > DIFF_CELLS) return whole;
+    var L = [], i, j, ops = []; for (i = 0; i <= n; i++) L.push(new Uint16Array(m + 1));
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    i = 0; j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && x[i] === y[j]) { ops.push({ k: '', t: x[i] }); i++; j++; }
+      else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) ops.push({ k: 'del', t: x[i++] });
+      else ops.push({ k: 'ins', t: y[j++] });
+    }
+    for (i = 1; i < ops.length - 1; i++) if (!ops[i].k && ops[i - 1].k && ops[i + 1].k) ops[i].k = 'both';
+    var out = [], d = [], s = [];
+    function flush() { if (d.length) out.push({ k: 'del', t: d.join(' ') }); if (s.length) out.push({ k: 'ins', t: s.join(' ') }); d = []; s = []; }
+    ops.forEach(function (o) {
+      if (!o.k) { flush(); var z = out[out.length - 1]; if (z && !z.k) z.t += ' ' + o.t; else out.push({ k: '', t: o.t }); return; }
+      if (o.k !== 'ins') d.push(o.t); if (o.k !== 'del') s.push(o.t);
+    });
+    flush(); return out;
   }
   /* ---- the v1 document (cocheck.changes/1) -> what the page draws. The page reads ONLY the document. ----
      panes come from pictures[] (CoCheck's own grid and text data from pictures[].private), every change and box from changes[].
@@ -257,15 +389,37 @@
     return out;
   }
   /* The words in a pane with no picture: a side the app would not open says why; otherwise the file was not there (before) or is not there (after) */
+  /* a file with one side that could not be opened: the banner says which, and no side is called new or gone */
+  var NOT_OPENED = /^The (.*) version could not be opened, so nothing is compared\.$/;
+  function notOpenedSay(b) { return b && typeof b.title === 'string' && NOT_OPENED.test(b.title) ? b.title : ''; }
   function emptyPaneText(scene, side) {
+    if (notOpenedSay(scene.banner)) return 'Could not be opened';
     var k = scene && scene.notOpened ? scene.notOpened[side] : undefined;
     if (k === 'prompt') return 'Not pictured: the app stopped at a question before opening this file (such as a repair, sign-in or update prompt); CoCheck never answers those.';
     if (k === 'refused') return 'Not pictured: the app did not open this file.';
     /* one word for a side that did not exist, not a sentence ("New" for any subject, not "new file") */
     return side === 'before' ? 'New' : 'Deleted';
   }
+  /* A file CoCheck compared itself (a PDF, a picture) has no list of changes, only places that differ on each side. Each becomes a change: the pieces of one line join, and a
+     place on the before goes with the place on the after it lies over most, on the same page. One that has no partner stands alone; the page then shows the same spot on the other side. */
+  function regionItems(marks, before, after) {
+    var per = {}, paneOf = {}, out = [];
+    ['before', 'after'].forEach(function (side) { (side === 'before' ? before : after).forEach(function (p) { if (p.picture) paneOf[p.id] = { side: side, pane: p, key: String(p.id).replace(/^(before|after):/, '') }; }); });
+    marks.forEach(function (m) { var p = paneOf[m.pane]; if (!p) return; var k = per[p.key] = per[p.key] || { before: [], after: [], pane: {} }; k.pane[p.side] = p.pane; k[p.side].push({ rect: m.rect, key: 'r' }); });
+    Object.keys(per).forEach(function (key) {
+      var g = per[key], side = {}, used = {};
+      ['before', 'after'].forEach(function (d) { var p = g.pane[d]; side[d] = p ? mergeBoxes(g[d], p.picture.width, p.picture.height, true).map(function (q) { return { x: q.x0, y: q.y0, w: q.x1 - q.x0, h: q.y1 - q.y0 }; }) : []; });
+      var any = g.pane.after || g.pane.before, name = any.picture.page ? 'Page ' + any.picture.page : 'Spot', pairs = [];
+      side.before.forEach(function (b, i) { side.after.forEach(function (a, j) { var c = shareR(a, b), u = a.w * a.h + b.w * b.h - c; if (c > 0 && c / u > 0.2) pairs.push({ i: i, j: j, v: c / u }); }); });
+      pairs.sort(function (x, y) { return y.v - x.v; }).forEach(function (p) { if (used['b' + p.i] || used['a' + p.j]) return; used['b' + p.i] = used['a' + p.j] = true; add([['before', side.before[p.i]], ['after', side.after[p.j]]]); });
+      ['before', 'after'].forEach(function (d) { side[d].forEach(function (r, i) { if (!used[d.charAt(0) + i]) add([[d, r]]); }); });
+      function add(l) { var id = 'g' + out.length, boxes = l.map(function (x) { return { side: x[0], pane: g.pane[x[0]].id, change: id, rect: x[1] }; }); out.push({ id: id, kind: 'change', region: true, still: !any.picture.page, parent: null, boxes: boxes, lines: [], mark: 'described', comment: { head: name, verb: null, before: null, after: null, text: null, lines: [] }, change: { id: id, boxes: boxes } }); }
+    });
+    return out;
+  }
   function sceneOf(doc) {
     doc = doc && typeof doc === 'object' ? doc : {};
+    if (doc.spec === 'cocheck.changes/2') return sceneOfV2(doc);
     /* the level is the connector's (the served source); a document with no source is drawn as level 3. The page draws no more than the level claims (1: cards only, 2: pictures unboxed, 3: boxes) */
     var source = sourceOf(doc.source), level = source ? source.level : 3, own = !!source && source.by === 'cocheck';
     var pics = level === 1 ? [] : arr(doc.pictures).filter(function (p) { return !standIn(p); }), before = [], after = [], byId = {}, i;
@@ -305,15 +459,190 @@
         if (b.cell) mk.cell = b.cell; /* no pane draws a cell box: a cell change is a words-list row */
         else if (b.lines) mk.line = b.lines.from;
         else if (b.rect) { mk.rect = b.rect; if (b.highlights) mk.highlights = b.highlights; }
+        /* v1.2 box fields: `absent` (nothing of the change on this side: the box marks the empty place) and `caption` (a few words drawn beside it, as text) */
+        if (b.absent === true) mk.absent = true;
+        if (typeof b.caption === 'string' && b.caption.trim() !== '') mk.caption = b.caption.slice(0, 40);
         marks.push(mk); boxes.push(mk);
       });
       items.push({ id: ch.id, kind: hintOf(ch, own), parent: ch.parent || null, boxes: boxes, unplaced: ch.unplaced, lines: arr(ch.lines), comment: comment(ch), mark: ch.mark, change: ch });
     });
+    if (own && items.length && items.every(function (it) { return it.kind === 'region' && it.boxes.length && it.boxes.every(function (b) { return b.rect; }); })) { items = regionItems(marks, before, after); marks = []; items.forEach(function (it) { marks = marks.concat(it.boxes); }); }
     /* 'region' (CoCheck's own) is a bare mark with no card; every other change is drawn as boxes and comments, or a words-list row */
-    var cards = items.filter(function (it) { return it.kind !== 'region'; });
+    var cards = items.filter(function (it) { return it.kind !== 'region' && !it.region; });
     var changeFirst = pics.length > 0 && (items.some(function (it) { return it.kind !== 'region'; }) || (!items.length && (!!doc.banner || pics.some(function (p) { return p && p.type === 'grid'; }))));
     var scene = { level: level, coverage: source ? coverageLine(doc) : '', source: source ? { by: source.by, name: source.name, level: source.level, text: sourceLine(source, doc.pictures) } : undefined, kind: doc.kind || (pagedPictures ? 'pages' : 'card'), engine: doc.engine || '', file: doc.file || '', pending: doc.pending === true ? true : undefined, waiting: doc.pending === true && doc.pendingRetry !== undefined ? true : undefined, failed: doc.failed === true ? true : undefined, banner: doc.banner || (source && (coverageLine(doc) === NOTHING_VISIBLE || coverageLine(doc) === NOTHING_CHANGED) ? coverageLine(doc) : undefined), issues: issuesOf(doc) || undefined, more: moreLine(doc.more) || undefined, status: findingOf(doc), notOpened: notOpenedOf(doc), caveats: (doc.readLater === true ? [READ_LATER] : []).concat(arr(doc.caveats)), before: before, after: after, marks: marks, items: items, cards: cards, changeFirst: changeFirst };
     return scene;
+  }
+  /* ---- the v2 document (cocheck.changes/2), served with the core's split (src/connector/open-rule.ts) -> what the page draws. ----
+     Every change is a chip: kind icon and word, name (or the label), the label in grey, before -> after, xN. The core decides what opens; the page
+     only draws it. No sentence is made here: the strings are the document's values, tab names and counts. */
+  var KINDS_V2 = ['content', 'logic', 'look', 'layout', 'link', 'access', 'setting', 'note', 'info', 'outward', 'other'];
+  var KIND_ICON = { content: '\u270e', logic: '\u0192', look: '\u25d0', layout: '\u25a6', link: '\u21c4', access: '\u26b7', setting: '\u2261', note: '\u275d', info: '\u24d8', outward: '\u2197', other: '\u2022' };
+  function kindV2(k) { return k === undefined ? 'content' : KINDS_V2.indexOf(k) >= 0 ? k : 'other'; }
+  /* A value with its whitespace and invisible characters made visible, as segments { t, ws }: a space at either edge or in a run of two or more
+     is \u2423, a line break \u23ce, a tab \u21e5, a no-break space \u237d, any other invisible code point or space separator \u27e8hex\u27e9. A single space between words
+     stays a space. An empty value is one mark, "" (\u2205 is a side with no value at all). */
+  var INVISIBLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u2000-\u200f\u2028-\u202e\u1680\u205f\u2060-\u206f\u3000\u3164\ufe00-\ufe0f\ufeff\ufff9-\ufffb]/;
+  var NBSP = /[\u00a0\u2007\u202f]/;
+  function visibleValue(v) {
+    var s = String(v == null ? '' : v), out = [], i = 0, n = s.length;
+    if (!n) return [{ t: '""', ws: true }];
+    function push(t, ws) { var last = out[out.length - 1]; if (last && !!last.ws === !!ws) last.t += t; else out.push(ws ? { t: t, ws: true } : { t: t }); }
+    while (i < n) {
+      var c = s.charAt(i);
+      if (c === ' ') {
+        var j = i; while (j < n && s.charAt(j) === ' ') j++;
+        if (i === 0 || j === n || j - i > 1) push(new Array(j - i + 1).join('\u2423'), true); else push(' ', false);
+        i = j; continue;
+      }
+      if (c === '\r' && s.charAt(i + 1) === '\n') { push('\u23ce', true); i += 2; continue; }
+      if (c === '\n' || c === '\r') push('\u23ce', true);
+      else if (c === '\t') push('\u21e5', true);
+      else if (NBSP.test(c)) push('\u237d', true);
+      else if (INVISIBLE.test(c)) push('\u27e8' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '\u27e9', true);
+      else push(c, false);
+      i++;
+    }
+    return out;
+  }
+  /* a value cut to CHIP_CHARS around its first difference from the other side, so a change at the end of a long value stays in sight */
+  var CHIP_CHARS = 80;
+  function chipCut(v, other) {
+    if (v == null) return null;
+    var s = String(v), o = other == null ? '' : String(other);
+    if (s.length <= CHIP_CHARS) return s;
+    var d = 0; while (d < s.length && d < o.length && s.charAt(d) === o.charAt(d)) d++;
+    var start = Math.max(0, Math.min(d - 20, s.length - CHIP_CHARS));
+    return (start > 0 ? '\u2026' : '') + s.slice(start, start + CHIP_CHARS) + (start + CHIP_CHARS < s.length ? '\u2026' : '');
+  }
+  /* one change -> its chip: { id, kind, icon, lead, label, before, after, count, follow, error, cause }. lead, label, before and after are visibleValue segments
+     (label [] when the name leads; before or after null when that side is absent). error: the sides the item's app reports as an error ("before", "after"
+     or "both"), else null; cause: the lead of the change it follows from, as segments, else null */
+  var ERRORS_V2 = ['after', 'before', 'both'];
+  /* the whole value a chip expands to: up to CHIP_FULL characters, then "and N more characters" */
+  var CHIP_FULL = 4000;
+  function chipFull(v) { var s = String(v); return s.length > CHIP_FULL ? s.slice(0, CHIP_FULL) + '\u2026 and ' + (s.length - CHIP_FULL) + ' more characters' : s; }
+  function chipOf(ch, id, follow, cause) {
+    ch = ch || {};
+    var kind = kindV2(ch.kind), name = typeof ch.name === 'string' && ch.name ? ch.name : null, label = typeof ch.label === 'string' ? ch.label : '';
+    var b = typeof ch.before === 'string' ? chipCut(ch.before, ch.after) : null, a = typeof ch.after === 'string' ? chipCut(ch.after, ch.before) : null;
+    return { id: id, kind: kind, icon: KIND_ICON[kind], full: { before: typeof ch.before === 'string' ? chipFull(ch.before) : null, after: typeof ch.after === 'string' ? chipFull(ch.after) : null }, lead: visibleValue(name || label), label: name ? visibleValue(label) : [], before: b === null ? null : visibleValue(b), after: a === null ? null : visibleValue(a),
+      count: typeof ch.count === 'number' && ch.count > 1 && Math.floor(ch.count) === ch.count ? ch.count : 1, follow: follow || 0,
+      error: ERRORS_V2.indexOf(ch.error) >= 0 ? ch.error : null, cause: cause || null };
+  }
+  /* the grey line: "+7", "3 look", "2 layout", "+4 not listed" (each part a string); the parts not compared are chips (caveatChips) */
+  function foldedParts(f) {
+    f = f || {}; var parts = [];
+    if (f.count > 0) { parts.push('+' + f.count); arr(f.kinds).forEach(function (k) { parts.push(k.count + ' ' + kindV2(k.kind)); }); }
+    if (f.more > 0) parts.push('+' + f.more + ' not listed');
+    return parts;
+  }
+  /* the grey chips of the parts not compared, one per noun: [{ text, detail }]. A plain string over 40 characters (a sentence) reads "Not compared" with
+     the whole string as its detail; entries with one chip text collapse into one chip whose detail lists each of theirs */
+  var CAVEAT_NOUN_MAX = 40;
+  function caveatChips(f) {
+    f = f || {}; var out = [], at = {};
+    arr(f.notCompared).forEach(function (e) {
+      var name = typeof e === 'string' ? e : e && typeof e.name === 'string' ? e.name : '', detail = e && typeof e === 'object' && typeof e.detail === 'string' ? e.detail : '';
+      if (!name) return;
+      var text = name, tip = detail;
+      if (name.length > CAVEAT_NOUN_MAX) { text = 'Not compared'; tip = detail ? name + '\n' + detail : name; }
+      var chip = at[text]; if (!chip) { chip = at[text] = { text: text, detail: '' }; out.push(chip); }
+      if (tip && chip.detail.split('\n\n').indexOf(tip) < 0) chip.detail = chip.detail ? chip.detail + '\n\n' + tip : tip;
+    });
+    return out;
+  }
+  function sceneOfV2(doc) {
+    var sizes = doc.viewSizes && typeof doc.viewSizes === 'object' ? doc.viewSizes : {}, texts = doc.viewText && typeof doc.viewText === 'object' ? doc.viewText : {};
+    var views = arr(doc.views).filter(function (v) { return v && typeof v.id === 'string'; }), byView = {}, before = [], after = [];
+    var split = doc.split && typeof doc.split === 'object' ? doc.split : { open: [], onBox: [], consequences: [], folded: {} };
+    /* consecutive views with one label read as pages: "Summary 2 of 5" */
+    views.forEach(function (v, i) {
+      var lb = typeof v.label === 'string' ? v.label : '', j = i, k = i;
+      while (j > 0 && views[j - 1].label === v.label) j--;
+      while (k < views.length - 1 && views[k + 1].label === v.label) k++;
+      var title = k > j ? (lb ? lb + ' ' : '') + (i - j + 1) + ' of ' + (k - j + 1) : lb;
+      byView[v.id] = { view: v, title: title };
+      ['before', 'after'].forEach(function (side) {
+        if (typeof v[side] !== 'string') return;
+        var pane = { id: side + ':' + v.id, label: title }, m = /^cpic\/([0-9a-f]{64})$/.exec(v[side]), sz = sizes[v.id] && sizes[v.id][side];
+        if (m && sz && sz.width > 0 && sz.height > 0) pane.picture = { sha: m[1], width: sz.width, height: sz.height, cpic: true };
+        else if (texts[v.id] && Array.isArray(texts[v.id][side])) pane.text = { lines: texts[v.id][side].map(function (t, n) { return { n: n + 1, text: String(t) }; }) };
+        (side === 'before' ? before : after).push(pane);
+      });
+    });
+    function has(side, view) { var v = byView[view] && byView[view].view; return !!v && typeof v[side] === 'string'; }
+    function rects(g) { return g && typeof g.x === 'number' ? [g] : Array.isArray(g) && g.length && typeof g[0] === 'object' ? g : []; }
+    function lines(g) { return Array.isArray(g) && g.length === 2 && typeof g[0] === 'number' ? g : null; }
+    /* the anchors the core found the page can draw (src/connector/open-rule.ts drawableAnchors), by change, box and side: nothing else is drawn,
+       so a change sits on a box here exactly when the open rule counted it there */
+    var canDraw = {};
+    arr(split.drawable).forEach(function (d) { if (d && Array.isArray(d.at)) canDraw[d.change + ':' + d.box + ':' + d.side] = d.at; });
+    var marks = [], items = [], refs = {}, changes = arr(doc.changes), follow = {}, byCid = {};
+    changes.forEach(function (ch) { if (ch && typeof ch.id === 'string' && !byCid[ch.id]) byCid[ch.id] = ch; });
+    /* the lead of the change a change follows from (its name, else its label), for the cause glyph's hover */
+    function causeOf(ch) { var c = typeof ch.causedBy === 'string' ? byCid[ch.causedBy] : null; return c && c !== ch ? visibleValue(typeof c.name === 'string' && c.name ? c.name : typeof c.label === 'string' ? c.label : '') : null; }
+    var whyOf = {}; arr(split.open).forEach(function (o) { if (o && typeof o.why === 'string') whyOf[o.change] = o.why; });
+    arr(split.consequences).forEach(function (c) { follow[c.change] = arr(c.changes).length; });
+    changes.forEach(function (ch, i) {
+      if (!ch) return;
+      var id = String(i), boxes = [], gone = ch.mark === 'added' || (ch.after !== undefined && ch.before === undefined && ch.mark === undefined) ? 'before' : ch.mark === 'removed' || (ch.before !== undefined && ch.after === undefined && ch.mark === undefined) ? 'after' : null;
+      arr(ch.boxes).forEach(function (b, bi) {
+        if (!b || !byView[b.view]) return;
+        ['before', 'after'].forEach(function (side) {
+          var at = canDraw[i + ':' + bi + ':' + side];
+          if (!at || !has(side, b.view) || b[side] === undefined) return;
+          var ln = lines(b[side]);
+          if (ln) { var mk = { side: side, pane: side + ':' + b.view, change: id, line: ln[0] }; marks.push(mk); boxes.push(mk); return; }
+          rects(b[side]).forEach(function (r, ri) {
+            if (at.indexOf(ri) < 0) return;
+            /* the side where the thing does not exist marks the place it was inserted or removed: hatched */
+            var m2 = { side: side, pane: side + ':' + b.view, change: id, rect: r }; if (gone === side) m2.hatch = true;
+            marks.push(m2); boxes.push(m2);
+          });
+        });
+        /* a side the box gives no rect for gets nothing: the same place on the other picture may hold something else (a row that was there all along) */
+      });
+      /* the changed words a connector marked inside a box: drawn with the change's first box on that picture */
+      arr(doc.highlights && doc.highlights[i]).forEach(function (h) {
+        var on = h && boxes.filter(function (m) { return m.rect && m.pane === h.side + ':' + h.view; })[0];
+        if (on) on.highlights = (on.highlights || []).concat(rects(h.rects));
+      });
+      arr(ch.refs).forEach(function (b) {
+        if (!b || !byView[b.view]) return;
+        ['before', 'after'].forEach(function (side) { if (has(side, b.view)) rects(b[side]).forEach(function (r) { (refs[id] = refs[id] || []).push({ side: side, pane: side + ':' + b.view, rect: r }); }); });
+      });
+      var chip = chipOf(ch, id, follow[i], causeOf(ch));
+      if (whyOf[i]) chip.why = whyOf[i];
+      items.push({ id: id, kind: null, parent: null, boxes: boxes, lines: [], comment: { head: ch.label || null, verb: null, before: null, after: null, text: null, lines: [] }, chip: chip, refs: refs[id] || [], mark: ch.mark, change: { id: id, boxes: boxes }, title: hoverOf(doc.hover, i) });
+    });
+    var byId = {}; items.forEach(function (it) { byId[it.id] = it; });
+    /* while a picture is still loading (a pending list), a change that opens only because its picture's size is not known yet is held back, not drawn as an open chip;
+       `openAll` is the row with the held ones in, for when the picture fails or never arrives */
+    var held = {};
+    if (doc.pending === true) arr(split.open).forEach(function (o) {
+      var ch = changes[o.change];
+      if (o.why === 'unboxed' && ch && arr(ch.boxes).some(function (b) { var v = b && byView[b.view] && byView[b.view].view; return !!v && ['before', 'after'].some(function (s) { return typeof v[s] === 'string' && /^cpic\//.test(v[s]) && b[s] !== undefined; }); })) held[o.change] = true;
+    });
+    function openOf(skip) { return arr(split.open).filter(function (o) { return !(skip && held[o.change]); }).map(function (o) { return byId[String(o.change)] && byId[String(o.change)].chip; }).filter(Boolean); }
+    var open = openOf(true);
+    var st = doc.status && typeof doc.status === 'object' ? doc.status : null;
+    /* a list that failed (the app broke, or CoCheck could not read the kept list) is the failure band: the app's evidence when it gave some, else one word */
+    var finding = st && (st.kind === 'prompt' || st.kind === 'refused') && typeof st.evidence === 'string' && st.evidence ? { kind: st.kind, text: st.evidence }
+      : st && st.kind === 'failed' ? { kind: 'failed', text: typeof st.evidence === 'string' && st.evidence ? st.evidence : 'Failed' } : undefined;
+    var notOpened = {}; if (finding) { if (st.side === 'before' || st.side === 'after') notOpened[st.side] = st.kind; else { notOpened.before = st.kind; notOpened.after = st.kind; } }
+    var name = doc.source && typeof doc.source.name === 'string' ? doc.source.name.slice(0, 80) : 'connector';
+    /* the nothing-changed line needs the connector's hello opt-in (recorded on the envelope at capture) and a list that says nothing else: the lane rule's P3 in v2 terms */
+    var nothing = !!doc.source && doc.source.nothingChanged === true && !changes.length && !views.length && !st && doc.pending !== true && !(doc.more > 0) && !arr(doc.notCompared).length ? NOTHING_CHANGED : undefined;
+    return { v2: true, level: 3, coverage: nothing || '', source: { by: 'connector', name: name, level: 3, text: typeof doc.drawnBy === 'string' ? doc.drawnBy.slice(0, 120) : '' }, kind: 'card', engine: '', file: '',
+      pending: doc.pending === true ? true : undefined, waiting: doc.pending === true ? true : undefined, /* a served v2 list marked pending is a connector that asked to be asked again */ failed: undefined, banner: nothing, issues: undefined, more: undefined,
+      status: finding, notOpened: notOpened, caveats: (doc.readLater === true ? [READ_LATER] : []).concat(arr(doc.caveats)), before: before, after: after, marks: marks, items: items, cards: [],
+      changeFirst: before.length + after.length > 0, chips: { open: open, openAll: openOf(false), folded: foldedParts(split.folded), caveats: caveatChips(split.folded), split: split } };
+  }
+  /* the words a v1 list carried for a change, kept for the box's tooltip only (never drawn on the page) */
+  function hoverOf(h, i) {
+    var e = h && typeof h === 'object' ? h[i] : null; if (!e || typeof e !== 'object') return '';
+    return [typeof e.text === 'string' ? e.text : ''].concat(arr(e.lines)).filter(function (t) { return typeof t === 'string' && t; }).join('\n').slice(0, 600);
   }
   /* The sides of a change that show nothing, for the one plain words list under the panes: each side the producer named in `unplaced`, each side whose boxes the page could
      not mount (`mounted` = { before: bool, after: bool }, true when that side has an element), and a change with no box at all and no reason ("not marked"). Never empty for a change nobody can see. */
@@ -415,10 +744,11 @@
       var p = pane.picture;
       return {
         id: pane.id, label: pane.label, kind: 'picture', note: typeof pane.note === 'string' ? pane.note : '', sha: p.sha, page: (typeof p.page === 'number' && p.page >= 1 && Math.floor(p.page) === p.page) ? p.page : null, width: p.width, height: p.height, cpic: p.cpic === true,
-        rects: mine.filter(function (m) { return m.box.rect; }).map(function (m) {
-          var r = m.box.rect;
-          return { box: m.index, left: 100 * r.x / p.width, top: 100 * r.y / p.height, width: 100 * r.w / p.width, height: 100 * r.h / p.height };
-        }),
+        /* regions side by side on one line (a comma, then a word) are one box */
+        rects: (function () {
+          var on = mine.filter(function (m) { return m.box.rect; }), at = drawBoxes(on.map(function (m) { return { rect: m.box.rect, key: 'picture' }; }), p.width, p.height, true);
+          return on.map(function (m, k) { return at[k] ? { box: m.index, left: at[k].left, top: at[k].top, width: at[k].width, height: at[k].height } : null; }).filter(Boolean);
+        })(),
       };
     }
     return { id: pane.id, label: pane.label, kind: 'card' };
@@ -458,6 +788,8 @@
     var handle = g('ild-h', at41(make('path', { class: 'ild-neck', d: 'M69 69L80 80' }), make('path', { class: 'ild-grip', d: 'M83 83L100 100' })));
     var mark = make('svg', { class: 'iload-mark', viewBox: '0 0 128 128', 'aria-hidden': 'true', focusable: 'false' },
       g('ild-p', g('ild-r', g('ild-d', g('ild-c', g('ild-s', lens, handle))))));
+    /* no label: a wordless spinner (a v2 step draws no words), still announced as busy */
+    if (!label) return make('span', { class: 'iload', role: 'status', 'aria-busy': 'true' }, mark);
     return make('span', { class: 'iload', role: 'status', title: label }, mark, make('span', { class: 'iload-sr' }, label));
   }
 
@@ -476,6 +808,22 @@
     return { slots: res, end: y };
   }
 
+  /* A line through points with its corners rounded: straight runs, and at each corner a curve no longer than half of either run. */
+  function roundPath(pts, r) {
+    var n = function (v) { return Math.round(v * 100) / 100; }, d = 'M' + n(pts[0][0]) + ',' + n(pts[0][1]);
+    for (var i = 1; i < pts.length; i++) {
+      var p = pts[i], q = pts[i + 1], o = pts[i - 1];
+      if (q) {
+        var l1 = Math.hypot(p[0] - o[0], p[1] - o[1]), l2 = Math.hypot(q[0] - p[0], q[1] - p[1]), k = Math.min(r, l1 / 2, l2 / 2);
+        if (k > 0.5) {
+          d += ' L' + n(p[0] - (p[0] - o[0]) / l1 * k) + ',' + n(p[1] - (p[1] - o[1]) / l1 * k) + ' Q' + n(p[0]) + ',' + n(p[1]) + ' ' + n(p[0] + (q[0] - p[0]) / l2 * k) + ',' + n(p[1] + (q[1] - p[1]) / l2 * k);
+          continue;
+        }
+      }
+      d += ' L' + n(p[0]) + ',' + n(p[1]);
+    }
+    return d;
+  }
   /* The polyline of one leader: out along the anchor's row to a common elbow just left of the notes, then down or up to the note. The
      common elbow is what keeps leaders in anchor order from crossing: all horizontals end on one x, all slants sit between that x and nl. */
   function leaderPoints(x1, y1, nl, ny) {
@@ -513,7 +861,6 @@
      picture or would gain less than 1.2x over the full picture, and never shows more than one picture pixel per CSS pixel */
   var CLOSE = { pad: 0.2, padMin: 24, maxCover: 0.5, minGain: 1.2, maxAspect: 4 };
   /* a zoomed pane shows the change at about 60% of the pane's width or height, never below fit-width, never past the picture's own pixels */
-  var ZOOM_FILL = 0.6;
   function okRect(r) { return !!(r && typeof r === 'object' && isFinite(r.x) && isFinite(r.y) && r.w > 0 && r.h > 0); }
   /* the smallest rectangle holding every rect, in picture pixels; null when none is usable */
   function unionRect(rects) {
@@ -561,105 +908,24 @@
     if (name) { var l = pics.filter(function (p) { return sideFree(p.label) === name; }); if (l.length) return l[0]; }
     return pics.length === 1 ? pics[0] : null;
   }
-  /* For one change of a scene: per side, the picture its boxes sit on (the first picture a box of that side names) and the rects on it (each box's
-     rect and highlights). A side with no box borrows the other side's rects on its mate, only when the two pictures have the same width and height. */
-  function closeUpPlan(scene, changeId) {
-    var it = arr(scene && scene.items).filter(function (x) { return x && x.id === changeId; })[0];
-    if (!it) return null;
-    var pics = { before: {}, after: {} }, list = { before: [], after: [] }, out = { before: null, after: null };
-    ['before', 'after'].forEach(function (side) { arr(scene[side]).forEach(function (p) { if (p && p.picture && p.picture.width > 0 && p.picture.height > 0) { pics[side][p.id] = p; list[side].push(p); } }); });
-    ['before', 'after'].forEach(function (side) {
-      var bs = arr(it.boxes).filter(function (b) { return b && b.side === side && okRect(b.rect) && pics[side][b.pane]; });
-      if (!bs.length) return;
-      var pane = pics[side][bs[0].pane], rects = [];
-      bs.forEach(function (b) { if (b.pane !== pane.id) return; rects.push(b.rect); arr(b.highlights).forEach(function (h) { if (okRect(h)) rects.push(h); }); });
-      out[side] = { pane: pane, rects: rects, boxed: true };
-    });
-    if (!out.before && !out.after) return null;
-    ['before', 'after'].forEach(function (side) {
-      var other = out[side === 'before' ? 'after' : 'before'];
-      if (out[side] || !other) return;
-      var m = mateOf(other.pane, list[side]);
-      if (m && m.picture.width === other.pane.picture.width && m.picture.height === other.pane.picture.height) out[side] = { pane: m, rects: other.rects, boxed: false };
-    });
-    return out;
+  /* Pane zoom. The multiplier z is relative to fit-width (1). The slider runs from -100 to 100 with fit-width in the middle: out to ZOOM_OUT on its left half, in to
+     ZOOM_IN on its right, each half even in steps of proportion, and a small catch around the middle. ZOOM_MAX is the hard cap (the split may pass the slider's end). */
+  var ZOOM_MAX = 16, ZOOM_OUT = 0.4, ZOOM_IN = 6, ZOOM_CATCH = 4;
+  function zoomAt(pos) {
+    var p = Math.max(-100, Math.min(100, Number(pos) || 0));
+    return Math.abs(p) <= ZOOM_CATCH ? 1 : Math.round(Math.pow(p < 0 ? 1 / ZOOM_OUT : ZOOM_IN, p / 100) * 1000) / 1000;
   }
-  /* The close-up of a plan in a column `colW` CSS pixels wide and at most `maxH` tall: one scale for both sides, each side's region grown to the
-     display box around its centre and clipped to its picture. Null (no close-up) when a change covers more than half its picture, or the gain over
-     the full picture at column width is under 1.2x once the scale is capped at one picture pixel per CSS pixel. `minH` (the row height shared by the
-     changes of a step) grows the shown area with more of the picture around the region, never the scale. */
-  function closeUp(plan, colW, maxH, minH) {
-    if (!plan || !(colW > 0) || !(maxH > 0)) return null;
-    var sides = ['before', 'after'].filter(function (s) { return plan[s]; });
-    if (!sides.length) return null;
-    var scale = Infinity, gain = Infinity, regs = {};
-    for (var i = 0; i < sides.length; i++) {
-      var s = plan[sides[i]], W = s.pane.picture.width, H = s.pane.picture.height, u = unionRect(s.rects), reg = cropRegion(s.rects, W, H);
-      if (!u || !reg) return null;
-      if (u.w * u.h > CLOSE.maxCover * W * H) return null;
-      regs[sides[i]] = reg;
-      scale = Math.min(scale, colW / reg.w, maxH / reg.h, 1);
-    }
-    sides.forEach(function (sd) { gain = Math.min(gain, scale / (colW / plan[sd].pane.picture.width)); });
-    if (!(gain >= CLOSE.minGain)) return null;
-    var dispH = 0;
-    sides.forEach(function (sd) { dispH = Math.max(dispH, regs[sd].h * scale); });
-    if (minH > dispH) dispH = Math.min(minH, maxH);
-    var res = { scale: scale, gain: gain, height: dispH, before: null, after: null };
-    sides.forEach(function (sd) {
-      var W = plan[sd].pane.picture.width, H = plan[sd].pane.picture.height, r = regs[sd];
-      var cw = Math.min(W, colW / scale), ch = Math.min(H, dispH / scale);
-      var x = Math.max(0, Math.min(W - cw, r.x + r.w / 2 - cw / 2)), y = Math.max(0, Math.min(H - ch, r.y + r.h / 2 - ch / 2));
-      res[sd] = { pane: plan[sd].pane, boxed: plan[sd].boxed, rects: plan[sd].rects, x: x, y: y, w: cw, h: ch };
-    });
-    return res;
+  function zoomPos(z) {
+    if (!(z > 0) || Math.abs(z - 1) < 0.005) return 0;
+    return Math.max(-100, Math.min(100, Math.round(100 * Math.log(z) / Math.log(z < 1 ? 1 / ZOOM_OUT : ZOOM_IN))));
   }
-  /* the height the close-up row keeps for a set of changes: the tallest close-up among them, 0 when none has one */
-  function rowHeight(scene, ids, colW, maxH) {
-    var h = 0, seen = {};
-    arr(ids).forEach(function (id) {
-      if (seen[id]) return; seen[id] = true;
-      var plan = closeUpPlan(scene, id), cu = plan ? closeUp(plan, colW, maxH) : null;
-      if (cu) h = Math.max(h, cu.height);
-    });
-    return h;
+  /* The zoom one press of plus (dir 1) or minus (dir -1) away: a fifth of a half of the slider, stopping at fit-width on the way past it; null at the end. */
+  function zoomStep(zNow, dir) {
+    var p = zoomPos(zNow), q = Math.max(-100, Math.min(100, p + 20 * dir));
+    if (p * q < 0) q = 0;
+    return q === p ? null : zoomAt(q);
   }
-  /* The zoom that brings a box (CSS pixels at fit-width) to about ZOOM_FILL of the pane: at least 1 (fit-width), at most the picture's own
-     pixels (picW over the fit width). */
-  function zoomFor(o) {
-    if (!o || !(o.boxW > 0) || !(o.boxH > 0) || !(o.paneW > 0) || !(o.paneH > 0) || !(o.fitW > 0)) return 1;
-    var z = Math.min(ZOOM_FILL * o.paneW / o.boxW, ZOOM_FILL * o.paneH / o.boxH), cap = o.picW > 0 ? o.picW / o.fitW : 1;
-    z = Math.min(z, cap);
-    return z > 1 ? Math.round(z * 100) / 100 : 1;
-  }
-  /* Pane zoom. The multiplier z is relative to fit-width (1). 100% is one picture pixel a CSS pixel (picW over the fit width), 200% two; never below
-     fit-width, and never more than ZOOM_MAX. Read from the picture's width alone. */
-  var ZOOM_MAX = 16;
-  function zoomTarget(mode, o) {
-    if (mode === 'fit' || !o || !(o.fitW > 0) || !(o.picW > 0)) return 1;
-    var z = (mode === '200' ? 2 : 1) * o.picW / o.fitW;
-    return Math.min(ZOOM_MAX, z > 1 ? Math.round(z * 100) / 100 : 1);
-  }
-  /* The choice whose zoom is the current one (the first that matches), or null when none does (the automatic open-on-box zoom). */
-  function zoomMode(zNow, o) {
-    var ms = ['fit', '100', '200'];
-    for (var i = 0; i < ms.length; i++) if (Math.abs(zoomTarget(ms[i], o) - zNow) < 0.015) return ms[i];
-    return null;
-  }
-  /* The next (dir 1) or previous (dir -1) zoom that differs from the current one among the three choices; null when there is none. */
-  function zoomStep(zNow, dir, o) {
-    var zs = ['fit', '100', '200'].map(function (m) { return { m: m, z: zoomTarget(m, o) }; }), pick = null;
-    zs.forEach(function (c) {
-      if (dir > 0 && c.z > zNow + 0.015 && (!pick || c.z < pick.z)) pick = c;
-      if (dir < 0 && c.z < zNow - 0.015 && (!pick || c.z > pick.z)) pick = c;
-    });
-    return pick ? pick.m : null;
-  }
-  /* The scroll offset that keeps the same point of the picture in the middle of the view when the zoom goes from z0 to z1. */
-  function keepCentre(scroll, view, z0, z1) {
-    if (!(z0 > 0) || !(z1 > 0)) return scroll;
-    return Math.max(0, (scroll + view / 2) * z1 / z0 - view / 2);
-  }
+  function zoomText(z) { return Math.abs(z - 1) < 0.005 ? 'Fit' : Math.round(z * 100) + '%'; }
   /* A key event as a zoom command: Cmd/Ctrl with plus, minus or 0 is 'in', 'out', 'fit'; null for anything else, and always null in a text field (the browser keeps its zoom there). */
   function zoomShortcut(e) {
     if (!e || !(e.metaKey || e.ctrlKey) || e.altKey) return null;
@@ -679,5 +945,5 @@
       return { i: i, pane: p.id, thumb: !!p.picture, text: String(n || i + 1), name: pictureName(p), dot: !!boxed[p.id] || p.changed === true, none: false };
     });
   }
-  root.CoCheckViewTable = { wordDiff: wordDiff, groupedRows: groupedRows, sourceLine: sourceLine, tallyLine: tallyLine, groupChanges: groupChanges, coverageLine: coverageLine, NOTHING_VISIBLE: NOTHING_VISIBLE, NOTHING_CHANGED: NOTHING_CHANGED, READ_LATER: READ_LATER, ISSUES_SHOWN: ISSUES_SHOWN, ISSUE_CHARS: ISSUE_CHARS, issuesOf: issuesOf, moreLine: moreLine, padBox: padBox, drawBoxes: drawBoxes, sceneOf: sceneOf, emptyPaneText: emptyPaneText, comment: comment, noteCard: noteCard, clip: clip, clipPair: clipPair, missingSides: missingSides, commentText: commentText, stepNotes: stepNotes, groupNotes: groupNotes, describePane: describePane, loadingScreen: loadingScreen, unionRect: unionRect, cropRegion: cropRegion, mateOf: mateOf, closeUpPlan: closeUpPlan, closeUp: closeUp, rowHeight: rowHeight, zoomFor: zoomFor, zoomTarget: zoomTarget, zoomMode: zoomMode, zoomStep: zoomStep, keepCentre: keepCentre, zoomShortcut: zoomShortcut, stripOf: stripOf, pictureName: pictureName, sideFree: sideFree, loader: loader, stackNotes: stackNotes, leaderPoints: leaderPoints };
+  root.CoCheckViewTable = { notOpenedSay: notOpenedSay, mergeBoxes: mergeBoxes, cornerSize: cornerSize, cornerPath: cornerPath, layMarks: layMarks, readingOrder: readingOrder, placeNumbers: placeNumbers, placeName: placeName, redline: redline, NUM_H: NUM_H, growR: growR, meetR: meetR, shareR: shareR, visibleValue: visibleValue, chipOf: chipOf, foldedParts: foldedParts, caveatChips: caveatChips, sceneOfV2: sceneOfV2, wordDiff: wordDiff, groupedRows: groupedRows, sourceLine: sourceLine, tallyLine: tallyLine, groupChanges: groupChanges, coverageLine: coverageLine, NOTHING_VISIBLE: NOTHING_VISIBLE, NOTHING_CHANGED: NOTHING_CHANGED, READ_LATER: READ_LATER, ISSUES_SHOWN: ISSUES_SHOWN, ISSUE_CHARS: ISSUE_CHARS, issuesOf: issuesOf, moreLine: moreLine, padBox: padBox, drawBoxes: drawBoxes, sceneOf: sceneOf, emptyPaneText: emptyPaneText, comment: comment, noteCard: noteCard, clip: clip, clipPair: clipPair, missingSides: missingSides, commentText: commentText, stepNotes: stepNotes, groupNotes: groupNotes, describePane: describePane, loadingScreen: loadingScreen, unionRect: unionRect, cropRegion: cropRegion, mateOf: mateOf, ZOOM_MAX: ZOOM_MAX, zoomAt: zoomAt, zoomPos: zoomPos, zoomStep: zoomStep, zoomText: zoomText, zoomShortcut: zoomShortcut, stripOf: stripOf, pictureName: pictureName, sideFree: sideFree, loader: loader, stackNotes: stackNotes, leaderPoints: leaderPoints, roundPath: roundPath };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.4.2 Preview
+
+- **A new review page.** A step opens on the result, as large as the window allows. Each change has marked corners and a number, and the same number is in the row above the picture. Press one and the before opens beside the after, with everything else dimmed. Its chip shows the old and new words, or enlarged pictures of the place. PDFs and images work the same way.
+- **Send back and notes.** Half-written notes are kept when you move away or reload the tab. Send back shows you the message before anything is recorded, and names the version of each failed file. Press F on a failed step to edit its note.
+- **Deliverables.** A file's versions sit on one line from start to end, and each version shows whether you passed or failed it.
+- **Name a session.** Click the session's name to change it. The sessions list shows the new name too.
+- **Connectors decide what changed.** The page draws the changes a connector lists and adds none of its own. A connector's `looksSame` is now used when the page draws a box.
+- **JPEG pictures from connectors.** A connector can send a picture as JPEG as well as PNG, which makes slides with photos several times smaller. CoCheck keeps only the parts that draw the picture. See "Image data" in [the connector spec](../public-kit/spec/v1.md).
+- **License.** From this version CoCheck is under AGPL-3.0-only. The connector and harness kits and the built-in agent definitions are under MIT, so what you build from them can carry any license. Version 0.4.1 and earlier stay under MIT. See [NOTICE](../NOTICE).
+
 ## 0.4.1 Preview
 
 - **Agents as data.** Each supported agent is now described by a manifest file instead of code. Claude Code, Codex and Copilot ship built in. Cursor and Antigravity CLI work through the harness kit: `cocheck install --for cursor` prints the hooks to add. See [hooks.md](hooks.md).

@@ -84,4 +84,8 @@ Where the files go:
 - Do not add a dependency without saying why in the pull request.
 - Third-party code or assets you add go in `THIRD_PARTY_NOTICES.md` with their licence and copyright line.
 
+## License
+
+CoCheck is AGPL-3.0-only ([LICENSE](LICENSE)). `public-kit/` and `harnesses/` are MIT ([public-kit/LICENSE](public-kit/LICENSE), [harnesses/LICENSE](harnesses/LICENSE)): keep code there free of anything copied from the rest of the repository.
+
 To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.

@@ -301,9 +301,8 @@ describe("opt-in through a real capture: hello -> frozen envelope -> page", () =
       const frozen = (await readFrozen(r.home, row.taskId, got!.changesSha256!)) as Json;
       assert.equal(frozen.source.nothingChanged, optIn ? true : undefined);
       const doc = await served(frozen);
-      // level 1 draws its own card list; the line is judged as level 2 would (no picture) so the opt-in alone decides
-      const asTwo = { ...doc, source: { ...doc.source, level: 2 } };
-      assert.equal(VT.coverageLine(asTwo) === VT.NOTHING_CHANGED, optIn);
+      // served as v2: an empty list with no pictures, so the opt-in alone decides the line
+      assert.equal(VT.sceneOf(doc).banner === VT.NOTHING_CHANGED, optIn);
       await r.cleanup();
     });
   }

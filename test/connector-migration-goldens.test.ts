@@ -21,6 +21,9 @@ import { GOLD, PAIRS, SNAPSHOTS, captureG1, captureG3, captureG4, firstMismatch,
  * views went with the in-tree Office renderers; their captured golden stays as data for the diff tests. The ledger snapshots are replayed through the real ingestion path into a temp home.
  * The xlsx-credited snapshot carries recorded agent calls (real hook line shapes from test/fixtures/attribution, clock values as ticks): one change credited to a
  * helper, one made outside the agents, one credited jointly to Claude and a helper. G4 runs the real src/timeline/rail/assets/review.js in a vm DOM stand-in.
+ *
+ * HISTORY. 2026-12-13 (0.4.2): G4 re-captured when the page began to draw each connector's list as chips. Every difference is a change card giving
+ * way to a chip with the same label and values (`chips` is pinned where `bodyCards` was). G1 and G3 did not move.
  */
 
 const g1 = readGold<Record<string, unknown>>("g1-layer-rows.json");
@@ -88,25 +91,25 @@ describe("G3 credit: the credited snapshot pins lane, chip, note text and actors
   });
 });
 
-describe("G4 through the real review.js: pane tabs, card text and the connector's change cards are read from what the page drew", () => {
-  // There are no open-in-app buttons, so the page-mutation checks pin the connector's
-  // change cards the page draws instead (review.js drawCardList)
-  it("a page that drops the connector's change cards fails the golden; so does one that drops the card's text", async () => {
+describe("G4 through the real review.js: pane tabs, card text and the chip row are read from what the page drew", () => {
+  // There are no open-in-app buttons, so the page-mutation checks pin the chips the page draws instead (review.js paintChipRow)
+  it("a page that drops the open chips fails the golden; so does one that drops a chip's values", async () => {
     for (const n of ["xlsx-credited", "docx-W1"]) {
       const g = readGold(`g4-cards-${n}.json`);
       ok(g, await captureG4(n), n);
-      const noCards = await captureG4(n, (f, src) => (f === "review.js" ? src.replace("VT.groupChanges(view.items.map(function (it) { return it.change; })).forEach(function (g) { box.append(card(g, 0)); });", "") : src));
-      assert.notEqual(firstMismatch(g, noCards), null, `${n}: dropped cards`);
-      const noText = await captureG4(n, (f, src) => (f === "review.js" ? src.replace("if (c.text) node.append(el('p', {}, c.text));", "") : src));
-      assert.notEqual(firstMismatch(g, noText), null, `${n}: dropped card text`);
+      const noChips = await captureG4(n, (f, src) => (f === "review.js" ? src.replace("      row.append(n);\n    });", "    });") : src));
+      assert.notEqual(firstMismatch(g, noChips), null, `${n}: dropped chips`);
+      const noValues = await captureG4(n, (f, src) => (f === "review.js" ? src.replace("if (c.before || c.after) kids.push(", "if (false) kids.push(") : src));
+      assert.notEqual(firstMismatch(g, noValues), null, `${n}: dropped chip values`);
     }
   });
-  it("the page output pins the card words (an edited card fails) and draws no open-in-app button", async () => {
-    const g = readGold<{ page: Array<{ bodyCards: string[]; buttons: unknown[] }> }>("g4-cards-xlsx-credited.json");
-    assert.ok(g.page.every((p) => p.bodyCards.length > 0), "every change in the credited snapshot has the connector's cards on the page");
+  it("the page output pins the chips (an edited chip fails), draws no change card sentence and no open-in-app button", async () => {
+    const g = readGold<{ page: Array<{ bodyCards: string[]; chips: string[]; buttons: unknown[] }> }>("g4-cards-xlsx-credited.json");
+    assert.ok(g.page.every((p) => p.chips.length > 0), "every change in the credited snapshot has chips on the page");
+    assert.ok(g.page.every((p) => p.bodyCards.length === 0), "no change card sentences");
     assert.ok(g.page.every((p) => p.buttons.length === 0), "no open-in-app button");
     const live = await captureG4("xlsx-credited");
-    const lab = JSON.parse(JSON.stringify(g)) as typeof g; lab.page[0]!.bodyCards[0] += "!";
+    const lab = JSON.parse(JSON.stringify(g)) as typeof g; lab.page[0]!.chips[0] += "!";
     assert.notEqual(firstMismatch(lab, live), null);
   });
 });
@@ -141,14 +144,14 @@ describe("mutation: each golden fails when one value is edited or a pair is swap
     assert.notEqual(firstMismatch(gone, g), null, "a lost stop");
     assert.notEqual(firstMismatch(readGold("g3-rail-docx-W1.json"), g), null, "swapped snapshot");
   });
-  it("G4: a lost card, an edited card, an added open-in-app action and a swapped snapshot fail", async () => {
-    // The cards are the connector's, drawn by the page (bodyCards); the model holds no row notes or open-in-app actions any more
-    const g = readGold<{ page: Array<{ bodyCards: string[] }>; changes: Array<{ openOffice: unknown }> }>("g4-cards-docx-W1.json");
-    const lost = clone(g); lost.page[0]!.bodyCards.pop();
-    assert.notEqual(firstMismatch(lost, g), null, "a lost card");
+  it("G4: a lost chip, an edited chip, an added open-in-app action and a swapped snapshot fail", async () => {
+    // The changes are drawn by the page as chips (chips); the model holds no row notes or open-in-app actions any more
+    const g = readGold<{ page: Array<{ chips: string[] }>; changes: Array<{ openOffice: unknown }> }>("g4-cards-docx-W1.json");
+    const lost = clone(g); lost.page[0]!.chips.splice(0, 1);
+    assert.notEqual(firstMismatch(lost, g), null, "a lost chip");
     const open = clone(g); open.changes[0]!.openOffice = { app: "word", before: true, after: true };
     assert.notEqual(firstMismatch(open, g), null, "open-in-app");
-    const label = clone(g); label.page[0]!.bodyCards[0] += "x";
+    const label = clone(g); label.page[0]!.chips[0] += "x";
     assert.notEqual(firstMismatch(label, g), null, "label");
     assert.notEqual(firstMismatch(readGold("g4-cards-pptx-PM.json"), g), null, "swapped snapshot");
   });

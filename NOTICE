@@ -1,0 +1,19 @@
+CoCheck
+Copyright (c) 2026 CoCheck contributors
+
+CoCheck is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License, version 3 only
+(AGPL-3.0-only), as published by the Free Software Foundation. The full text is
+in LICENSE. It comes with no warranty.
+
+Two parts are under the MIT License instead, so that a connector or an agent
+definition you build from them can carry any license you choose:
+
+  public-kit/   the connector kit and the harness kit (public-kit/LICENSE)
+  harnesses/    the built-in agent definitions (harnesses/LICENSE), which ship
+                in the installed package as dist/harnesses/
+
+Version 0.4.1 and every version before it were released under the MIT License
+and stay under it. 0.4.2 is the first version under the AGPL.
+
+Third-party pieces keep their own licenses: see THIRD_PARTY_NOTICES.md.

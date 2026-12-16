@@ -31,9 +31,21 @@ describe("third-party notices", () => {
     assert.equal(pkg.repository.url, "git+https://github.com/cocheck-ai/cocheck.git");
     assert.equal(pkg.bugs.url, "https://github.com/cocheck-ai/cocheck/issues");
     assert.match(pkg.homepage, /^https:\/\/github\.com\/cocheck-ai\/cocheck/);
-    assert.equal(pkg.license, "MIT");
+    assert.equal(pkg.license, "AGPL-3.0-only");
     assert.equal(pkg.private, undefined);
     assert.equal("author" in pkg, false, "the owner stays anonymous");
+  });
+  it("CoCheck is AGPL-3.0-only; the kit and the harness manifests are MIT, and the package ships every licence text", () => {
+    const pkg = JSON.parse(read("package.json"));
+    assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "AGPL-3.0-only");
+    assert.match(read("packaging", "homebrew", "cocheck.rb"), /^ {2}license "AGPL-3\.0-only"$/m);
+    assert.match(read("LICENSE"), /^\s*GNU AFFERO GENERAL PUBLIC LICENSE\n\s*Version 3, 19 November 2007/);
+    for (const dir of ["public-kit", "harnesses"]) assert.match(read(dir, "LICENSE"), /^MIT License\n\nCopyright \(c\) 2026 CoCheck contributors/, dir);
+    // npm always packs LICENSE; NOTICE must be named, the kit ships whole, and the build copies harnesses/ into dist/
+    assert.ok(pkg.files.includes("NOTICE") && pkg.files.includes("public-kit/"));
+    assert.match(read("scripts", "build.mjs"), /cpSync\(path\.join\(root, "harnesses"\)/);
+    const notice = read("NOTICE");
+    for (const want of ["AGPL-3.0-only", "public-kit/", "harnesses/", "0.4.1"]) assert.ok(notice.includes(want), want);
   });
   it("the formula needs macOS and its caveats name `cocheck install --home`", () => {
     const rb = read("packaging", "homebrew", "cocheck.rb");

@@ -49,6 +49,8 @@ describe("review page layout measured in Chrome (macOS or Linux Chrome path)", {
     const send = (method: string, params: object = {}) => new Promise<any>((r) => { const i = ++id; pend[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
     const ev = async (x: string) => (await send("Runtime.evaluate", { expression: x, returnByValue: true })).result?.value;
     const fails: string[] = [];
+    html = html.replace('<div class="stage" id="stage">', '<div class="stage noteson" id="stage">'); // the comment panel is open
+    await writeFile(page, html);
     for (const w of [1440, 1280]) {
       await send("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: false });
       await send("Page.navigate", { url: "file://" + page });

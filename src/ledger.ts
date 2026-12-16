@@ -812,6 +812,26 @@ WHEN NOT (
 BEGIN
   SELECT RAISE(ABORT, 'append-only');
 END;
+-- The name the person gave a session on the review page, one row per save; the latest row stands. An empty name takes it back.
+-- Append-only; expiry may only blank the name.
+CREATE TABLE IF NOT EXISTS session_names (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  FOREIGN KEY (task_id) REFERENCES tasks(id)
+);
+CREATE INDEX IF NOT EXISTS session_names_task ON session_names(task_id, id);
+CREATE TRIGGER IF NOT EXISTS session_names_no_delete BEFORE DELETE ON session_names BEGIN SELECT RAISE(ABORT, 'append-only'); END;
+CREATE TRIGGER IF NOT EXISTS session_names_guard_update
+BEFORE UPDATE ON session_names
+WHEN NOT (
+  EXISTS (SELECT 1 FROM values_expired WHERE task_id = OLD.task_id)
+  AND NEW.id IS OLD.id AND NEW.task_id IS OLD.task_id AND NEW.ts IS OLD.ts AND NEW.name = ''
+)
+BEGIN
+  SELECT RAISE(ABORT, 'append-only');
+END;
 DROP TRIGGER IF EXISTS note_regions_guard_update;
 CREATE TRIGGER note_regions_guard_update
 BEFORE UPDATE ON note_regions
@@ -1570,6 +1590,7 @@ export class Ledger {
       run("UPDATE send_backs SET prompt = '', note = '' WHERE task_id = ?");
       run("UPDATE send_back_copies SET text = '' WHERE send_back_id IN (SELECT id FROM send_backs WHERE task_id = ?)");
       run("UPDATE review_notes SET text = '' WHERE task_id = ?");
+      run("UPDATE session_names SET name = '' WHERE task_id = ?");
       run("UPDATE file_state_captures SET detail = '' WHERE detail IS NOT NULL AND detail != '' AND file_state_id IN (SELECT id FROM file_states WHERE task_id = ?)");
       run("UPDATE note_regions SET rect_json = 'values expired', where_text = 'values expired' WHERE task_id = ?");
       run(`UPDATE round_results SET result_json = '{"flags":[],"moved":[],"notices":[]}' WHERE task_id = ?`);
@@ -2147,6 +2168,24 @@ export class Ledger {
   linkRegions(ids: readonly number[], to: { verdictId: number } | { sendBackId: number }, at: Date = new Date()): void {
     const stmt = this.#db.prepare("INSERT INTO region_links (region_id, verdict_id, send_back_id, ts) VALUES (?, ?, ?, ?)");
     for (const id of ids) stmt.run(id, "verdictId" in to ? to.verdictId : null, "sendBackId" in to ? to.sendBackId : null, at.toISOString());
+  }
+
+  /**
+   * The name the person gave this session, or undefined when they gave none (or took it back). A session that goes on after an idle break gets a new
+   * task under the same client name (`...?session=<id>`), so the latest name given on any of its tasks stands; a client with no session id names its own
+   * task alone. A task whose values expired gives no name.
+   */
+  givenName(taskId: number): string | undefined {
+    const r = this.#db.prepare(`SELECT n.name FROM session_names n JOIN tasks t ON t.id = n.task_id
+      WHERE (n.task_id = ?1 OR (instr(t.client, '?session=') > 0 AND t.client = (SELECT client FROM tasks WHERE id = ?1)))
+        AND NOT EXISTS (SELECT 1 FROM values_expired v WHERE v.task_id = n.task_id)
+      ORDER BY n.id DESC LIMIT 1`).get(taskId) as { name: string } | undefined;
+    return r === undefined || r.name === "" ? undefined : String(r.name);
+  }
+
+  /** Records the name the person gave this session; "" takes it back. */
+  nameSession(taskId: number, name: string, at: Date = new Date()): void {
+    this.#db.prepare("INSERT INTO session_names (task_id, name, ts) VALUES (?, ?, ?)").run(taskId, name, at.toISOString());
   }
 
   /** Longest sticky-note text. */

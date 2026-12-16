@@ -237,7 +237,7 @@ class N {
 }
 const mkNode = (tag = "div"): N => new Proxy(new N(tag), { get: (t, k) => (k in t ? (t as unknown as Record<string | symbol, unknown>)[k] : undefined), set: (t, k, v) => { (t as unknown as Record<string | symbol, unknown>)[k] = v; return true; } });
 
-export interface PageStep { index: number; heading: string; panes: { before: number; after: number }; cards: string[]; bodyCards: string[]; buttons: Array<{ side: string; label: string }> }
+export interface PageStep { index: number; heading: string; panes: { before: number; after: number }; cards: string[]; bodyCards: string[]; chips: string[]; buttons: Array<{ side: string; label: string }> }
 
 /**
  * Boots the REAL src/timeline/rail/assets/review.js (with view-table.js and files-view.js) in a vm over a small DOM stand-in (pattern of
@@ -280,13 +280,15 @@ export async function pageOf(model: unknown, views: (change: string, file: strin
       cards: all(byId("notes")).filter((n) => has(n, "note")).map((n) => n.textContent),
       // a level-1 connector document is drawn as change cards in the body view (review.js drawCardList), not as note cards
       bodyCards: all(byId("bodyview")).filter((n) => has(n, "cvcard") && !has(n, "child")).map((n) => n.textContent),
+      // a change document v2 is drawn as chips in the step's header row: each open chip, then the one folded line
+      chips: byId("chiprow").hidden ? [] : all(byId("chiprow")).filter((n) => has(n, "chip2") || has(n, "chipfold")).map((n) => n.textContent),
       buttons: byId("openxl").hidden ? [] : all(byId("openxl")).filter((n) => n.tag === "button").map((n) => ({ side: n.attrs["data-side"] ?? "", label: n.textContent })),
     });
   }
   return out;
 }
 
-/** G4: what the page (review.js) draws for each change of the snapshot: pane tabs, note-card text and the open-in-app buttons, plus the model's change fields. */
+/** G4: what the page (review.js) draws for each change of the snapshot: pane tabs, note-card text, the chip row and the open-in-app buttons, plus the model's change fields. */
 export async function captureG4(name: string, patch?: (file: string, source: string) => string): Promise<unknown> {
   const snap = readSnapshot(name);
   const { model, diffOf } = await replay(snap);

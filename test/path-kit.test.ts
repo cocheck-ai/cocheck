@@ -62,9 +62,9 @@ describe("timeline scrub with a win32 folder", () => {
       const t = buildTimeline({
         taskId: 1, build: "test-build", folder: "C:\\Users\\T\\work", valuesExpiredAt: null, removals: [], stored: new Map(), formats: new Map(), quickLook: true,
         ops: [
-          call("k1", { desc: "", at: 10, said: "Saw C:\\Users\\T\\work\\sub\\a.xlsx here." }),
-          call("k3", { desc: "", at: 15, said: "Saw c:\\users\\t\\WORK\\b.csv here." }),
-          call("k2", { desc: "", at: 20, said: "Also C:\\Users\\T\\other\\notes.txt there." }),
+          call("k1", { desc: "Saw C:\\Users\\T\\work\\sub\\a.xlsx here.", at: 10 }),
+          call("k3", { desc: "Saw c:\\users\\t\\WORK\\b.csv here.", at: 15 }),
+          call("k2", { desc: "Also C:\\Users\\T\\other\\notes.txt there.", at: 20 }),
           prompt("s1", ["go"]),
           stop("s1", "ok"),
         ],

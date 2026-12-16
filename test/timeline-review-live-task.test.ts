@@ -266,7 +266,7 @@ describe("the page follows a live task", () => {
     assert.equal(p.slowPending().length, 1);
   });
 
-  it("thirty failures in a row stop an idle page too", async () => {
+  it("thirty failures in a row stop the usual polling of an idle page too", async () => {
     let n = 0;
     const page = makePage(async (u) => (u.includes("/review/model") ? (n++ === 0 ? ok(modelOf(R1, false), '"t1"') : Promise.reject(new Error("down"))) : { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) }), "#v=timeline");
     const ctx = vm.createContext(page.g);
@@ -283,7 +283,38 @@ describe("the page follows a live task", () => {
     assert.equal(page.timers.filter((x) => x.f.name === "poll" && x.ms === 3000).length, 0);
   });
 
-  it("a failing poll many times in a row ends the polling", async () => {
+  it("out of reach after the page is drawn: a line says the page stopped following the agent and that a reload resumes it; it keeps asking slowly, and the first answer takes the line away", async () => {
+    let n = 0, down = false;
+    const page = makePage(async (u, init) => {
+      if (!u.includes("/review/model")) return { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) };
+      n++;
+      if (down) throw new TypeError("Failed to fetch");
+      return init?.headers?.["if-none-match"] === '"t1"' ? NOT_MODIFIED : ok(modelOf(R1, true), '"t1"');
+    }, "#v=timeline");
+    const ctx = vm.createContext(page.g);
+    for (const f of ["view-table.js", "files-view.js", "review.js"]) vm.runInContext(await readFile(new URL(`../src/timeline/rail/assets/${f}`, import.meta.url), "utf8"), ctx, { filename: f });
+    await settle();
+    const fire = async (ms: number) => { const t = page.timers.filter((x) => x.f.name === "poll" && x.ms === ms).at(-1); assert.ok(t, `a poll in ${ms} ms`); page.timers.splice(page.timers.indexOf(t), 1, { f: () => {}, ms: -1 }); t.f(); await settle(); };
+    down = true;
+    for (let i = 0; i < 29; i++) await fire(1000);
+    assert.equal(page.byId("troubletext").textContent, "", "29 failures: not yet");
+    await fire(1000);
+    const lost = page.byId("trouble");
+    assert.equal(page.byId("troubletext").textContent, "CoCheck lost touch with this task, so this page has stopped following the agent’s work. Reload the page to resume.");
+    assert.equal(lost.hidden, false);
+    assert.equal(page.byId("livebanner").hidden, true, "no 'Agent still working' while out of touch");
+    const asked = n;
+    await fire(15000); await fire(15000);
+    assert.equal(n, asked + 2, "it keeps asking, every 15 s");
+    down = false;
+    await fire(15000);
+    assert.equal(lost.hidden, true, "contact again: the line goes");
+    assert.equal(page.byId("livebanner").hidden, false, "and the page is following the agent again");
+    await fire(1000);
+    assert.equal(n, asked + 4, "the usual asking resumed");
+  });
+
+  it("a failing poll many times in a row ends the usual polling", async () => {
     let n = 0;
     const page = makePage(async (u) => (u.includes("/review/model") ? (n++ === 0 ? ok(modelOf(R1, true), '"t1"') : Promise.reject(new Error("down"))) : { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) }), "#v=timeline");
     const ctx = vm.createContext(page.g);

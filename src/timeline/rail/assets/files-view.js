@@ -30,12 +30,12 @@
   }
   /* a connector's subject is not a file: no file-type icon, the subject shown whole */
   function glyphOf(f, h) { return f.connector ? h.el('i', { class: 'glyph connector', 'aria-hidden': 'true' }) : h.el('i', { class: /\.(csv|tsv)$/i.test(f.name || '') ? 'glyph csv' : 'glyph' }); }
-  /* the one line under the strip's selected position that says what the position is */
+  /* the one line under the strip's selected position that says what the position is. Now says nothing: its card already names it */
   function describe(file, p, who) {
     var n = file.versions.length, v = versionAt(file, p);
     if (file.source) return 'Not changed by the task: the file as the task found it.';
     if (p === 0) return file.versions[0].kind === 'created' ? 'The file did not exist before the task.' : 'The file as the task found it.';
-    if (p === n + 1) return 'The file as it is now, after v' + n + '.';
+    if (p === n + 1) return '';
     return nameOf(p, n) + ' of ' + n + ': ' + v.label.toLowerCase() + ' by ' + who(v.lane) + (timeText(v.at) ? ', ' + timeText(v.at) : '') + '.';
   }
   /* a version whose bytes CoCheck does not hold says so; a secret file's content is never shown, so it never says this */
@@ -129,7 +129,7 @@
       var quiet = !!v && v.muted === true;
       var lbl = h.el('span', { class: 'lbl' }, quiet ? 'saved again, nothing changed' : v ? v.label : q === 0 ? 'Start' : 'End');
       var who = h.el('div', { class: 'who' }, v ? h.chip(v.lane) : '', lbl);
-      var attrs = { type: 'button', role: 'option', class: 'vn' + (quiet ? ' muted' : '') + (q === p ? ' cur' : ''), 'aria-selected': String(q === p), 'data-p': String(q), onclick: function () { h.go(q); } };
+      var attrs = { type: 'button', role: 'option', class: 'vn' + (q === 0 ? ' edge start' : q === n + 1 ? ' edge end' : '') + (quiet ? ' muted' : '') + (q === p ? ' cur' : ''), 'aria-selected': String(q === p), 'data-p': String(q), onclick: function () { h.go(q); } };
       if (v) attrs.title = nameOf(q, n) + ' by ' + h.name(v.lane) + (v.inferred === true ? ' (likely)' : '');
       var b = h.el('button', attrs, top, who);
       if (v) b.style.setProperty('--c', h.color(v.lane));
@@ -148,7 +148,8 @@
     orderEl.textContent = '';
     var n = file.versions.length, v = p >= 1 && p <= n ? file.versions[p - 1] : null;
     if (v) orderEl.append(h.chip(v.lane));
-    orderEl.append(h.el('span', {}, describe(file, p, h.name)));
+    var say = describe(file, p, h.name);
+    if (say) orderEl.append(h.el('span', {}, say));
     if (v && v.inferred === true) orderEl.append(h.el('span', { class: 'hinferred' }, '(likely)'));
     var held = p === n + 1 ? file.versions[n - 1] : v;
     var lost = p === 0 ? file.start === 'lost' : p === n + 1 ? held.kind !== 'deleted' && notKept(held) : !!held && notKept(held);
@@ -185,6 +186,23 @@
         h.el('button', { type: 'button', class: 'wopen', onclick: function () { h.open(s.file, s.newer); } }, 'Open ' + labelOf(g) + ' v' + s.newer)));
     });
   }
+  /* The ticks and crosses alone, put right where they are drawn: the one on each file row and the one on each version card of the strip on show.
+     The page calls it when the verdicts arrive and after every verdict, so the marks never wait for the next file to be picked. Nothing else is redrawn. */
+  function paintTicks(listBox, stripBox, files, file, h) {
+    if (!listBox || typeof listBox.querySelectorAll !== 'function' || !stripBox || typeof stripBox.querySelectorAll !== 'function') return;
+    Array.prototype.forEach.call(listBox.querySelectorAll('.fi[data-file]'), function (b) {
+      var f = files[+b.getAttribute('data-file')], old = b.querySelector('.jm');
+      if (f && !f.source && !f.outside && old) old.replaceWith(statusMark(f, h));
+    });
+    if (!file || file.source) return;
+    Array.prototype.forEach.call(stripBox.querySelectorAll('.vn[data-p]'), function (b) {
+      var q = +b.getAttribute('data-p'), v = q >= 1 && q <= file.versions.length ? file.versions[q - 1] : null, top = b.querySelector('.top');
+      if (!v || !top) return;
+      var old = top.querySelector('.jm'), m = versionMark(v, h);
+      if (old) old.remove();
+      if (m) top.append(m);
+    });
+  }
   /* the look-back path: where you were before each step into an input; a click goes back to that place */
   function paintCrumbs(box, trail, files, h) {
     box.textContent = '';
@@ -194,5 +212,5 @@
     });
   }
 
-  root.CoCheckFilesView = { setLive: setLive, paintBuilt: paintBuilt, paintStale: paintStale, paintCrumbs: paintCrumbs, clamp: clamp, versionAt: versionAt, labelOf: labelOf, soloOf: soloOf, nameOf: nameOf, timeText: timeText, describe: describe, notKept: notKept, paintList: paintList, paintStrip: paintStrip, paintHead: paintHead, nowOf: nowOf, versionMark: versionMark };
+  root.CoCheckFilesView = { setLive: setLive, paintBuilt: paintBuilt, paintStale: paintStale, paintCrumbs: paintCrumbs, clamp: clamp, versionAt: versionAt, labelOf: labelOf, soloOf: soloOf, nameOf: nameOf, timeText: timeText, describe: describe, notKept: notKept, paintList: paintList, paintStrip: paintStrip, paintTicks: paintTicks, paintHead: paintHead, nowOf: nowOf, versionMark: versionMark };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,7 +1,7 @@
 {
   "name": "cocheck",
-  "version": "0.4.1",
-  "license": "MIT",
+  "version": "0.4.2",
+  "license": "AGPL-3.0-only",
   "description": "CoCheck shows what AI agents changed in your files, step by step, with a before-and-after review page that says which agent action made each change.",
   "keywords": [
     "ai",
@@ -40,6 +40,7 @@
     "!public-kit/conformance/fixtures/",
     "scripts/hook-launch.sh",
     "scripts/hook-launch.mjs",
+    "NOTICE",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {

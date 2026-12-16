@@ -101,11 +101,25 @@ describe("pdf renderer", { skip: !mac && "needs macOS" }, () => {
     assert.ok(both.caveats.some((c) => /^CoCheck could not open the previous version of/.test(c)) && both.caveats.some((c) => /^CoCheck could not open the after version of/.test(c)));
   });
 
-  it("a created PDF boxes its lines on the after side only; a missing side is a card", async () => {
+  it("a created or deleted PDF is its pages with nothing marked, and no page is drawn or read to compare; a missing side is a card", async () => {
     const { pdfRenderer } = await import("../src/timeline/render/pdf.ts");
     const b = makePdf([["Only line."]]);
     const v = await pdfRenderer.view(null, b, info({ kind: "created" }));
-    assert.deepEqual(v.boxes.map((x) => x.side), ["after"]);
+    assert.deepEqual([v.kind, v.before.length, v.after.length, v.boxes, v.caveats], ["pages", 0, 1, [], []]);
+    const gone = await pdfRenderer.view(b, null, info({ kind: "deleted" }));
+    assert.deepEqual([gone.before.length, gone.after.length, gone.boxes], [1, 0, []]);
+    const { viewPdfs } = await import("../src/timeline/render/pdf.ts");
+    const never = () => { throw new Error("compared"); };
+    assert.equal((await viewPdfs(null, b, info({ kind: "created" }), { renderPage: never as never, readText: never as never })).after.length, 1);
+    // every page is listed, however long
+    const long = makePdf(Array.from({ length: 305 }, (_, i) => [`Page ${i + 1}`]));
+    assert.equal((await pdfRenderer.view(null, long, info({ kind: "created" }))).after.length, 305);
+    // a new file that cannot be opened is a card saying so, never "nothing visible changed"
+    const junk = await pdfRenderer.view(null, Buffer.from("junk"), info({ kind: "created" }));
+    assert.deepEqual([junk.kind, junk.banner], ["card", undefined]); assert.ok(junk.caveats.some((c) => /could not open/.test(c)));
+    // one side of a changed file that cannot be opened: the other is shown, and the page says that nothing was compared
+    const half = await pdfRenderer.view(Buffer.from("junk"), b, info());
+    assert.deepEqual([half.after.length, half.boxes, half.banner?.title], [1, [], "The previous version could not be opened, so nothing is compared."]);
     const m = await pdfRenderer.view(null, b, info({ kind: "modified", missing: ["The before state is no longer in the store."] }));
     assert.equal(m.kind, "card");
     assert.ok(m.caveats.some((c) => /no longer in the store/.test(c)));

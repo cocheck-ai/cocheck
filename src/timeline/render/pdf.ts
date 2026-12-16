@@ -84,7 +84,10 @@ export async function viewPdfs(before: Buffer | null, after: Buffer | null, info
   if (info.kind === "modified" && (before === null || after === null)) return cardView(info, engine, "Only one side of this PDF could be read, so nothing is compared and nothing is boxed.");
   const plat = opts.platform ?? hostPlatform();
   const none = { pages: [] as PdfPage[], error: null, textRuns: true };
-  const [br, ar] = await Promise.all([before === null ? none : readPdfText(before, plat, opts.readText), after === null ? none : readPdfText(after, plat, opts.readText)]);
+  // With one side there is nothing to compare: the pages are listed, their words are never read.
+  const lone = (before === null) !== (after === null);
+  const readSide = async (bytes: Buffer) => (lone ? { pages: await readPdfPages(bytes, plat), error: null, textRuns: true } : readPdfText(bytes, plat, opts.readText));
+  const [br, ar] = await Promise.all([before === null ? none : readSide(before), after === null ? none : readSide(after)]);
   const bp = br.pages, ap = ar.pages;
   // A side read without text runs (the pdf.js reader failed, timed out or disagreed on the pages) makes the whole view pictures only: never a box from one side's text.
   if (opts.textRuns === undefined && (!br.textRuns || !ar.textRuns)) opts = { ...opts, textRuns: false };
@@ -102,6 +105,8 @@ export async function viewPdfs(before: Buffer | null, after: Buffer | null, info
     const sentences = [...said.map((s) => couldNotOpen(info.file, s, reasons[s]!)), ...mute.map((s) => `The PDF reader gave no pages for the ${versionWord(s)} version, so CoCheck drew nothing for it.`)];
     if (bp === null && ap === null) return cardView(info, engine, ...sentences, "Nothing is compared and nothing is boxed.");
     const bad = bp === null ? "before" : "after";
+    // the only side there is could not be read: there is no other to show, and nothing looked the same
+    if ((bad === "before" ? after : before) === null) return cardView(info, engine, ...sentences);
     const solo = readableSideOnly(info, bad, sentences[0]!);
     return viewFromPages(bp ?? [], ap ?? [], bad === "before" ? null : before, bad === "after" ? null : after, solo, opts);
   }
@@ -234,16 +239,16 @@ function longestInOrder(pairs: PagePair[]): PagePair[] {
  * A system whose PDF reader gives no text positions (Windows): every page of each side as a picture, in order, no pairing, no pixel work (each
  * picture costs a process start there) and no box. The sentence says so; a change card still names what changed. Never a guessed box.
  */
-function pictureOnlyView(bp: PdfPage[], ap: PdfPage[], before: Buffer | null, after: Buffer | null, info: ChangeInfo, engine: string, caveats: string[], opts: PdfViewOptions): View {
+function pictureOnlyView(bp: PdfPage[], ap: PdfPage[], before: Buffer | null, after: Buffer | null, info: ChangeInfo, engine: string, caveats: string[], opts: PdfViewOptions, unread = true): View {
   const pane = (side: "before" | "after", bytes: Buffer | null, pages: PdfPage[]): Pane[] => {
     if (bytes === null) return [];
     const sha = opts.pictureSha?.[side] ?? sha256(bytes);
-    return pages.slice(0, MAX_PAGES_PER_SIDE).map((p): Pane => ({ id: `${side}:page${p.index}`, label: `${SIDE[side]}, page ${p.index} of ${pages.length}`, picture: { sha, width: p.width, height: p.height, page: p.index } }));
+    return (unread ? pages.slice(0, MAX_PAGES_PER_SIDE) : pages).map((p): Pane => ({ id: `${side}:page${p.index}`, label: `${SIDE[side]}, page ${p.index} of ${pages.length}`, picture: { sha, width: p.width, height: p.height, page: p.index } }));
   };
-  const out = [...caveats, NO_BOXES];
-  for (const [side, pages] of [["before", bp], ["after", ap]] as const) if (pages.length > MAX_PAGES_PER_SIDE) out.push(`This document is long: the view lists the first ${MAX_PAGES_PER_SIDE} ${side} pages; the rest are left out.`);
+  const out = [...caveats, ...(unread ? [NO_BOXES] : [])];
+  for (const [side, pages] of [["before", bp], ["after", ap]] as const) if (unread && pages.length > MAX_PAGES_PER_SIDE) out.push(`This document is long: the view lists the first ${MAX_PAGES_PER_SIDE} ${side} pages; the rest are left out.`);
   out.push(...(opts.caveats ?? []));
-  return { change: info.id, file: info.file, engine, kind: "pages", before: pane("before", before, bp), after: pane("after", after, ap), boxes: [], caveats: out };
+  return { change: info.id, file: info.file, engine, kind: "pages", before: pane("before", before, bp), after: pane("after", after, ap), boxes: [], caveats: out, ...(info.unreadable === undefined ? {} : { banner: { title: `The ${versionWord(info.unreadable.side)} version could not be opened, so nothing is compared.`, text: info.unreadable.sentence } }) };
 }
 
 /** The view for two documents already read page by page. Exported so a test can feed pages without PDFKit. */
@@ -252,6 +257,8 @@ export async function viewFromPages(bp: PdfPage[], ap: PdfPage[], before: Buffer
   const caveats = [...(info.missing ?? [])];
   const card = (...more: string[]): View => ({ change: info.id, file: info.file, engine, kind: "card", before: [], after: [], boxes: [], caveats: [...caveats, ...more] });
   const plat = opts.platform ?? hostPlatform();
+  // A new or removed document (or the one side that could be read) has nothing beside it, so nothing on it is a change: its pages, unmarked.
+  if ((before === null) !== (after === null)) return pictureOnlyView(bp, ap, before, after, info, engine, caveats, opts, false);
   if (!(opts.textRuns ?? pdfTextRuns(plat))) return pictureOnlyView(bp, ap, before, after, info, engine, caveats, opts);
   const render: RenderPage = opts.renderPage ?? ((side, n) => renderPdfPage((side === "before" ? before : after)!, n, plat));
   const { account, boxed, pixel, unpaired, pairs } = await accountDocument(bp, ap, render);

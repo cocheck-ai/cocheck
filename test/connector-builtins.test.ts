@@ -14,6 +14,7 @@ import { builtinClaims, connectorArgv, connectorById, setBuiltinConnectorsForTes
 import { createConnectorDiff } from "../src/connector/diff.ts";
 import { ASKS_RAN_OUT, CAPTURE_ASK_GAPS_MS, captureFileRow, MAX_CAPTURE_ASKS, settleFileCapture, type CaptureSpacing } from "../src/connector/file-capture.ts";
 import { readFrozen } from "../src/connector/frozen.ts";
+import { sceneOfBody } from "./helpers/v1-served.ts";
 import { connectorClaimsFor, fileConnectorIdentity } from "../src/connector/installed-match.ts";
 import { checkManifest } from "../src/connector/schema.ts";
 import { runConnectorTest } from "../src/connector-test-cli.ts";
@@ -328,10 +329,11 @@ describe("(3) pendingRetry is acted on", () => {
     const timeline = JSON.parse(await get(`/timeline/${task}`)) as { unplaced: Array<{ id: string; file: string }>; requests: Array<{ runs: Array<{ calls: Array<{ changes: Array<{ id: string; file: string }> }> }> }> };
     const all = [...timeline.unplaced, ...timeline.requests.flatMap((q) => q.runs.flatMap((x) => x.calls.flatMap((c) => c.changes)))];
     const id = all.find((c) => path.basename(c.file) === "t.csv")!.id;
-    const doc = JSON.parse(await get(`/timeline/${task}/view/${encodeURIComponent(id)}`)) as { pending?: boolean; changes: Array<{ label: string }>; caveats: string[] };
+    const doc = JSON.parse(await get(`/timeline/${task}/view/${encodeURIComponent(id)}`)) as { spec?: string; pending?: boolean; changes: Array<{ label: string }>; caveats: string[] };
     assert.equal(doc.pending, true, JSON.stringify(doc));
-    // the page's sign that this is a connector waiting to be asked again (it then asks every 30 s, test/connector-pending-polling-page.test.ts)
-    assert.equal((doc as { pendingRetry?: unknown }).pendingRetry, 2);
+    // a served v2 list marked pending is always a connector waiting to be asked again: the page's sign to ask every 30 s (test/connector-pending-polling-page.test.ts)
+    assert.equal(doc.spec, "cocheck.changes/2");
+    assert.equal((await sceneOfBody(JSON.stringify(doc))).waiting, true);
     assert.deepEqual(doc.changes.map((c) => c.label), ["row 1"]);
     assert.match(doc.caveats[0] ?? "", /^Waiting: the connector said it was not ready yet.*It said: the product is busy$/);
     // let the background re-ask the load started finish before the home goes away

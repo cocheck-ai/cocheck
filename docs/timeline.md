@@ -12,7 +12,7 @@ All four are GET on the review server, on localhost. They use the same token (`?
 
 `GET /timeline/<task>/preview/<sha>` returns the stored bytes of one image file state (png, jpg, jpeg, gif, webp or svg), with the image content type of the file's own extension, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, on every OS (nothing is rendered). The page loads it only through an img element, so an SVG never runs script. A state of a file that is not an image is a 404. The hash must be one of the task's own file states and its bytes must still be in the task's store, otherwise it is a 404. A state of a secret file is always a 404 and is never rendered or cached. Nothing in a URL is ever used as a path. Nothing in CoCheck draws a picture of a file a connector reads (Excel, Word, PowerPoint and any installed connector's types): such a file is never pictured by the core (`pictureTier` in `src/timeline/picture.ts`).
 
-`GET /timeline/<task>/page` returns the general review page (HTML): one card per changed file, built from the timeline body alone (`src/timeline/page.ts`). Each change shows what happened, who (from `change.by`, see "Who made a change"), when, and why (the request text and the agent's own words, each labelled with its source), then what is different from the change's `generic` part, whose tier is `text` (hunks), `picture` (a labelled before and after pair with regions boxed, loaded from the preview route) or `fingerprint`. A format part shows folded below as location, before, after. A change with `generic.secret` (or whose name is a secret name) shows only the shared line "A secret file was changed: <relative path>" (`secretLine` in `src/secret-files.ts`, the same string as the hook record and the timeline label). A change with no `generic` part fails closed: its name, who, when and why, and nothing from inside the file (no format rows, no pictures). A picture whose width or height is not a positive number gets no boxes. The page response sends `Cache-Control: private, no-store`. The page has no script and no raw command; its CSP allows same-origin pictures only.
+`GET /timeline/<task>/page` returns the general review page (HTML): one card per changed file, built from the timeline body alone (`src/timeline/page.ts`). Each change shows what happened, who (from `change.by`, see "Who made a change"), when, and why (the request text and the call's line, each labelled with its source), then what is different from the change's `generic` part, whose tier is `text` (hunks), `picture` (a labelled before and after pair with regions boxed, loaded from the preview route) or `fingerprint`. A format part shows folded below as location, before, after. A change with `generic.secret` (or whose name is a secret name) shows only the shared line "A secret file was changed: <relative path>" (`secretLine` in `src/secret-files.ts`, the same string as the hook record and the timeline label). A change with no `generic` part fails closed: its name, who, when and why, and nothing from inside the file (no format rows, no pictures). A picture whose width or height is not a positive number gets no boxes. The page response sends `Cache-Control: private, no-store`. The page has no script and no raw command; its CSP allows same-origin pictures only.
 
 ## ETag
 
@@ -20,7 +20,7 @@ The body carries an ETag built from the schema id, the highest op id, the highes
 
 ## Where a line comes from
 
-Every call line says where it came from. `agent-words` is a sentence from what the agent said around the call. `agent-description` is the short description the agent wrote on the call. `cocheck-translation` is CoCheck's own plain wording, with a basis: `tool-label` (built from the safe label fields recorded for a non-shell tool, such as a skill name, a file path, a search query for a built-in search tool, a URL's host, a helper agent's description), `tool` (from the tool name alone), or `shell` (from the first command word and the files a shell command names). CoCheck's own wording is never labelled as the agent's. A connector (MCP) call never has a query, name or title in its label, so its line names the tool and server and any file, never what it searched for. A shell call never builds its line from the label, and the label's `command` field is never read.
+Every call line says where it came from. What the agent said around a call is never its line: that is about the work so far or still to come, not about the call. `agent-description` is the short description the agent wrote on the call. `cocheck-translation` is CoCheck's own plain wording, with a basis: `tool-label` (built from the safe label fields recorded for a non-shell tool, such as a skill name, a file path, a search query for a built-in search tool, a URL's host, a helper agent's description), `tool` (from the tool name alone), or `shell` (from the first command word and the files a shell command names). CoCheck's own wording is never labelled as the agent's. A connector (MCP) call never has a query, name or title in its label, so its line names the tool and server and any file, never what it searched for. A shell call never builds its line from the label, and the label's `command` field is never read.
 
 Anything the record does not hold is a sentence in a `missing` list, not an empty field.
 
@@ -149,6 +149,8 @@ Registry. Keyed by lower-case extension. `rendererFor(file, generic?)` returns t
 
 ### Route
 
+`POST /timeline/<task>/review/name` with `{"name": "..."}` records the name the person gives the session (spaces folded, at most 120 characters), by the same rules as every other POST of the review page. It stands over the host's own title and the first request, on the review page and on the sessions list. An empty name takes it back. The name belongs to the session: a new task of the same session, after an idle break, shows it too. Names are kept one row per save in `session_names`, and are blanked when the task's values expire.
+
 `GET /timeline/<task>/view/<change key>` returns the `View` as JSON (`cache-control: private, no-store`). Same token, Host and Origin checks as every timeline route. A change key that is not one of the task's changes is a 404; a task whose values expired is a 410; a secret file (by name, or by bytes) is always a 404 and its bytes are never opened. The two hashes come from the change, never from the URL; a URL part is never a path. A state whose bytes are no longer stored gives a card whose caveat says so.
 
 ### Number formats (no longer drawn)
@@ -202,6 +204,36 @@ The task folder. A hook-adapter task's folder is always the tail of its client n
 Text renderer (`src/timeline/render/text.ts`, engine "drawn by CoCheck from the lines of the file"). Chosen for any file the text tier read, whatever its name. `Pane.text = { lines: [ { n, text } | { gap: true } ] }`: numbered lines (1-based, the file's own numbers), cropped to the changed lines plus or minus two with a `gap` marker between far-apart bands and after the last band when lines follow. A `Box` on a text pane has `line` (the 1-based line number in that pane), `pane` `before:text` or `after:text`, confidence `exact`. Lines are aligned with the same pass the text tier uses (`alignSequences`); a line with no identical partner is changed and boxed (removed lines on the before side, added on the after side, a replaced line on both). An unchanged line never carries a box. A side with no changed line (a pure insertion or removal) has no pane. Kind is `pages`. A card, with a caveat: a change in line endings, final newline or byte order mark only; a file over the text tier's size limit; not plain text; a side missing from the store. Lines are cut at 1000 characters and a pane at 400 drawn lines, both said in a caveat; a CSV is drawn as lines, not a grid.
 
 Created and deleted files. A created file draws its After side and a Before pane `{ id: "before:empty", label: "There was nothing here yet" }` with no `grid`, `text` or `picture`; a deleted file draws its Before side and an After pane `{ id: "after:empty", label: "There is nothing here now, the file was deleted" }`. No boxes. Text: the first 40 lines, then a gap marker and a caveat when more follow. A missing state stays a card.
+
+## How a change is drawn
+
+Definition. A step with a picture on both sides opens on the after alone, at full width: a connector's file (Excel, Word, PowerPoint, or one you add), a PDF, an image. Each change is marked on the picture by its four corners, a light wash and a number. The row above the picture holds the same changes with the same numbers. Numbers follow the page: top to bottom, then left to right. A change with no place on a picture comes last, in the row only. The row takes two lines; "+N more" opens the rest.
+
+Three levels:
+
+1. **The after alone.** Pointing at a change names it in a small chip with its before and after values.
+2. **Both sides clear.** The "Before" button opens it. Both sides scroll and zoom together, row for row.
+3. **One change in focus.** Click a change, its number or its chip in the row. The before opens beside the after, everything but that change goes behind a frost, and a line joins its two places. When the change is on another page tab, both sides go to that tab. When a change has several places, the line and the chip go to the one clicked. Click its chip for the edited text, with the old words struck and the new ones beside them; the small button in the chip swaps to enlarged pictures. A change whose text is the same but whose picture is not, or whose text is a long list, opens on the pictures.
+
+A click off the change, or a second click on it, clears the frost and keeps both sides. Esc goes back one step at a time: an open menu or note, the chip, the frost, the before. The close button by "Before" goes straight to the after alone. N and B go to the next and the previous number. Selecting a change never alters the zoom.
+
+Double-click a page, or press the button by a side's name, to give that side the whole view; again brings both back, and so does focusing a change. Where more page is there than fits, drag it around with the mouse: both sides move together.
+
+A change with no place on the page leaves the page clear and where it was. Its chip shows its values, else the connector's own words, else that it is not marked on the page. Changing page tab by hand lets go of the change in focus.
+
+A change that exists on one side only, with no place named on the other, is shown on its own side: the other side stays sharp, with no line to it. The page never guesses where the thing was or would be.
+
+A step whose changes are all on the before only (things that were removed) opens with both sides clear, since the after has nothing to mark.
+
+Changes that show nowhere on the page are counted in grey beside the row ("+3"). The parts a connector says it did not compare are grey chips.
+
+A fail note written with a change in focus is about that change; the cross on its number detaches it. The saved note leads with the change's name and carries its place as a spot. Opening a saved note again brings its spots back. A note that is not saved stays with its step, and the step's row shows a pencil; reloading the page keeps it, closing the tab does not (it sits in the tab's `sessionStorage`).
+
+A PDF or an image has no list of changes: CoCheck compares the two versions itself and finds the places that differ. Each place is a numbered change, named by its page ("Page 2") or "Spot". The pieces of one line join, and a place on the before goes with the place on the after it lies over. With no values to show, its chip opens on the two places enlarged. In an image, a place with no partner leaves the same spot clear on the other side. On a PDF page it does not, because the text around it may have moved.
+
+A text file keeps the before beside the after, and a created or deleted file shows its one side. A new or deleted PDF is its pages with nothing marked: with no other version there is nothing to compare, and none of it is compared. The "Always open side by side" setting opens these steps with the before already beside the after; it is off by default and is kept as `sideBySide` in the preferences file.
+
+The page reads a converted form of the connector's list, described in [change-format.md](change-format.md). The rule for what opens lives in `src/connector/open-rule.ts`. Connectors keep answering `cocheck.changes/1`.
 
 ## Subagent lanes
 

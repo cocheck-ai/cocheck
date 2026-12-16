@@ -51,7 +51,7 @@ async function boot(hasText = true) {
   const document = { body, getElementById: byId, createElement: (t: string) => mkNode(t), createElementNS: (_: string, t: string) => mkNode(t), createTextNode: (t: string) => { const n = mkNode("#text"); n._text = t; n.nodeType = 3; return n; }, querySelectorAll: () => [] };
   const g: Record<string, unknown> = { document, location: { search: "?t=tok", hash: "" }, history: { replaceState() {} }, innerWidth: 1600, URLSearchParams, console,
     addEventListener() {}, setInterval, clearInterval, setTimeout: (f: () => void, ms: number) => { if (f.name === "poll") return 0; /* the idle poll is not a line being asked for */ timers.push(f); return timers.length; },
-    fetch: async (u: string) => ({ ok: true, status: 200, json: async () => (u.includes("/review/model") ? JSON.parse(JSON.stringify(served)) : u.includes("/view/") ? VIEW : {}) }) };
+    fetch: async (u: string) => ({ ok: true, status: 200, json: async () => (u.includes("/review/model") ? JSON.parse(JSON.stringify(served)) : u.includes("/view/") ? VIEW : u.includes("/review/status") ? { stops: {} } : {}) }) };
   g.window = g; g.globalThis = g;
   const ctx = vm.createContext(g);
   for (const f of ["view-table.js", "review.js"]) vm.runInContext(await readFile(new URL(`../src/timeline/rail/assets/${f}`, import.meta.url), "utf8"), ctx, { filename: f });

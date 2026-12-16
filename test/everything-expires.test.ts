@@ -48,6 +48,7 @@ const STRUCTURAL: Record<string, string[]> = {
   review_notes: ["ts", "stop_id"],
   send_backs: ["stop_ids_json", "reviewer", "ts", "nonce"],
   session_coverage: ["session_id", "host", "checked_at", "status", "reason", "names_json"],
+  session_names: ["ts"],
   signoffs: ["signer", "ts", "rejections_json", "files_json", "left_out_json", "signature"],
   snapshot_removals: ["ts"],
   state_removals: ["sha256", "ts", "reason"],
@@ -77,6 +78,7 @@ const VALUE: Record<string, string[]> = {
   send_backs: ["prompt", "note"],
   stop_verdicts: ["note"],
   review_notes: ["text"],
+  session_names: ["name"],
 };
 
 async function setup() {
@@ -105,6 +107,7 @@ async function populate(t: T): Promise<{ id: number; sb: number }> {
   const sb = t.ledger.appendSendBack({ taskId: id, prompt: S.prompt, stopIds: ["s1"], reviewer: "Dana", note: S.sbNote });
   t.ledger.appendSendBackCopy(sb, S.copy);
   t.ledger.appendNote(id, S.sticky, null);
+  t.ledger.nameSession(id, S.sticky);
   t.ledger.recordSoftSubmission({ taskId: id, signer: "Dana", rounds: 0, rejections: [], files: [], leftOut: [], closedTask: false, acknowledged: [], reviewer: "Dana", covered: [{ stop: "s1", status: "failed", sha256: copy?.sha256 ?? null }] });
   return { id, sb };
 }

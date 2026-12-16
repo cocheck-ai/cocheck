@@ -72,7 +72,7 @@ describe("timeline shape", () => {
 });
 
 describe("call lines", () => {
-  it("carry their source: words, description, or CoCheck's translation with what it was built from", () => {
+  it("carry their source: description, or CoCheck's translation with what it was built from", () => {
     const ops = [
       call("a", { desc: "does a thing", said: "Checking the totals first. More.", named: ["/w/a.txt"], at: 1 }),
       call("b", { desc: "Rebuild the sheet", at: 2 }),
@@ -83,17 +83,17 @@ describe("call lines", () => {
       stop("s1"),
     ];
     const lines = Object.fromEntries(allCalls(buildTimeline(input({ ops, fileStates: [] }))).map((c) => [c.id, c.line]));
-    assert.deepEqual([lines.a!.text, lines.a!.source], ["Checking the totals first.", "agent-words"]);
+    assert.deepEqual([lines.a!.text, lines.a!.source], ["does a thing", "agent-description"]);
     assert.deepEqual([lines.b!.text, lines.b!.source], ["Rebuild the sheet", "agent-description"]);
     assert.deepEqual([lines.c!.text, lines.c!.source, lines.c!.basis], ["Read a.txt", "cocheck-translation", "tool"]);
     assert.deepEqual([lines.d!.text, lines.d!.source, lines.d!.basis], ["Read main.go", "cocheck-translation", "shell"]);
     assert.deepEqual([lines.e!.text, lines.e!.source, lines.e!.basis], ["Loaded cocheck-excel instructions", "cocheck-translation", "tool-label"]);
-    assert.match(lines.a!.label, /agent's words/);
+    assert.match(lines.a!.label, /agent's short description/);
     assert.match(lines.d!.label, /CoCheck's/);
   });
 
-  it("a rule-built line never carries the agent's-words source, in any fixture", () => {
-    let checked = 0;
+  it("a line is the agent's description or CoCheck's own wording, never what the agent said, in any fixture", () => {
+    let checked = 0, saidSeen = 0;
     for (const name of Object.keys(fixtures)) {
       const f = fixtures[name]!();
       const said = new Set<string>();
@@ -102,12 +102,12 @@ describe("call lines", () => {
         if (a.tool_use_id && a.narration?.source === "agent" && a.narration.text?.replace(/^\s*[A-Z-]+\s*/, "").trim()) said.add(a.tool_use_id);
       }
       for (const c of allCalls(buildTimeline(input(f)))) {
-        if (c.line.source === "agent-words") assert.ok(said.has(c.id), `${name}/${c.id} labelled as the agent's words with none recorded`);
-        else checked++;
-        if (!said.has(c.id) && !c.line.source.startsWith("agent-")) assert.equal(c.line.source, "cocheck-translation");
+        assert.ok(c.line.source === "agent-description" || c.line.source === "cocheck-translation", `${name}/${c.id}: ${c.line.source}`);
+        if (said.has(c.id)) saidSeen++;
+        checked++;
       }
     }
-    assert.ok(checked > 20, `checked ${checked}`);
+    assert.ok(checked > 20 && saidSeen > 0, `checked ${checked}, ${saidSeen} with words`);
   });
 
   it("a mode label or an empty narration is not the agent's words", () => {
@@ -272,7 +272,7 @@ describe("what never reaches the body", () => {
   const f = (): Fixture => ({
     ops: [
       call("k1", { host: "codex", desc: "", cmd: `python3 build.py --token=${SECRET_ARG} && curl -d ${SECRET_ARG} https://example.test/x`, named: ["/w/a.xlsx", `${OUTSIDE_DIR}/secret.xlsx`], at: 10, extra: { outsideRefs: [{ path: `${OUTSIDE_DIR}/ref.txt` }], workedIn: [{ path: OUTSIDE_DIR }] } }),
-      call("k2", { desc: `Copy it to ${OUTSIDE_DIR}/copy.xlsx and ${"/w/inside/ok.txt"}`, named: [`${OUTSIDE_DIR}/copy.xlsx`], at: 20, said: `Looking at ${OUTSIDE_DIR}/notes.txt first.` }),
+      call("k2", { desc: `Looking at ${OUTSIDE_DIR}/notes.txt first.`, named: [`${OUTSIDE_DIR}/copy.xlsx`], at: 20 }),
       call("k3", { tool: "Bash", desc: "", cmd: `echo ${SECRET_ARG} > /w/out.txt`, at: 30 }),
       prompt("s1", [`Please read ${OUTSIDE_DIR}/brief.docx`]),
       stop("s1", `All done, see ${OUTSIDE_DIR}/result.txt.`),

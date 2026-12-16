@@ -17,6 +17,8 @@ export interface RegionRef {
   lines: string[];
   /** The absolute path of the PNG, or null when the region has none or the file is gone. */
   picture: string | null;
+  /** The send-back preview's path for a copy that is made when the send-back is recorded (withDeliveryCopies' plan): named though not on disk yet. */
+  planned?: true;
 }
 
 /** Text lines kept with one cells or lines region. */

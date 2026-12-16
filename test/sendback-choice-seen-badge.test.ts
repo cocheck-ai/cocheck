@@ -197,7 +197,7 @@ async function boot(o: { failed?: string[]; notes?: string[]; newSteps?: string[
     const json = u.includes("/review/status") ? { stops, passes, notes: (o.notes ?? []).map((text, i) => ({ id: i + 1, text, ts: 1, regionId: null, region: null, where: null, picture: false })) } : u.includes("/review/model") ? model : u.includes("/review/sendback") ? { id: 4, prompt: "p", stops: [], nonce: "ab12cd", marker: "m" } : u.includes("/view/") ? textView(u.split("/view/")[1]!.split("?")[0]!) : {};
     return answer(json);
   };
-  const g: Record<string, unknown> = { document, location: { search: "?t=tok", hash: "" }, history: { replaceState() {} }, innerWidth: 1600, URLSearchParams, console, setInterval, clearInterval, setTimeout: (f: () => void, ms: number) => (f.name === "poll" ? (0 as never) : setTimeout(f, ms)), clearTimeout, fetch: fetchStub,
+  const g: Record<string, unknown> = { document, location: { search: "?t=tok", hash: "" }, history: { replaceState() {} }, innerWidth: 1600, URLSearchParams, console, setInterval, clearInterval, setTimeout: (f: () => void, ms: number) => (f.name === "poll" ? (0 as never) : setTimeout(f, ms)), clearTimeout, fetch: fetchStub, navigator: { clipboard: { writeText: async () => {} } },
     addEventListener: (k: string, f: (e: unknown) => void) => { (listeners[k] ??= []).push(f); } };
   g.window = g; g.globalThis = g;
   const ctx = vm.createContext(g);
@@ -220,8 +220,10 @@ describe("send-back choice: the dialog", () => {
     assert.deepEqual(p.sendBacks(), [], "nothing is sent before the choice");
     assert.equal(p.byId("sbwithnotes").checked, true, "default: include the sticky notes (today's behaviour)");
     p.dlgKey("Enter"); await p.settle();
-    assert.deepEqual(p.sendBacks(), [{ notes: true }]);
+    assert.deepEqual(p.sendBacks(), [{ notes: true, preview: true }], "the panel opens on a preview");
     assert.equal(p.byId("sbdlg").open, false);
+    p.byId("sbcopy").click(); await p.settle();
+    assert.deepEqual(p.sendBacks(), [{ notes: true, preview: true }, { notes: true }], "Copy records it with the choice made");
   });
 
   it("Review comments only sends notes: false", async () => {
@@ -229,7 +231,9 @@ describe("send-back choice: the dialog", () => {
     p.byId("sendback").click(); await p.settle();
     p.byId("sbwithnotes").checked = false; p.byId("sbcommentsonly").checked = true;
     p.byId("sbdlggo").click(); await p.settle();
-    assert.deepEqual(p.sendBacks(), [{ notes: false }]);
+    assert.deepEqual(p.sendBacks(), [{ notes: false, preview: true }]);
+    p.byId("sbcopy").click(); await p.settle();
+    assert.deepEqual(p.sendBacks(), [{ notes: false, preview: true }, { notes: false }]);
   });
 
   it("Esc and Cancel send nothing", async () => {
@@ -247,7 +251,7 @@ describe("send-back choice: the dialog", () => {
     const p = await boot({ failed: ["chg-k1"] });
     p.byId("sendback").click(); await p.settle();
     assert.notEqual(p.byId("sbdlg").open, true);
-    assert.deepEqual(p.sendBacks(), [{}]);
+    assert.deepEqual(p.sendBacks(), [{ preview: true }]);
   });
 });
 

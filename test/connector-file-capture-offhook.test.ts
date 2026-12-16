@@ -177,7 +177,7 @@ describe("(b) review process running at the write: the nudge has it read the lis
     const rows = rowsOf(r.home);
     assert.deepEqual(rows.map((x) => [path.basename(x.filePath), x.connectorVersion, x.connectorSpec]).sort(), [["x.export.notes.json", "0.0.1", "cocheck.connector/1"], ["x.level3.notes.json", "0.0.1", "cocheck.connector/1"]]);
     const d3 = await settledView(s, "x.level3.notes.json");
-    assert.equal(d3.source.level, 3);
+    assert.equal(d3.spec, "cocheck.changes/2");
     const p3 = await drawn(d3);
     assert.ok(!p3.details().includes("Picture from"), p3.details()); // the toy sends no renderedBy, so no "Drawn by" line and never the id
     assert.equal(p3.byId("stage").hidden, false);
@@ -203,7 +203,7 @@ describe("(c) no review process at the write: the first load reads it, once", ()
     const s = await serve(r.home);
     const [a, b] = await Promise.all([settledView(s, "x.level3.notes.json"), settledView(s, "x.level3.notes.json")]);
     assert.deepEqual(a, b);
-    assert.equal(a.source.level, 3);
+    assert.equal(a.spec, "cocheck.changes/2");
     const p = await drawn(a);
     assert.ok(!p.details().includes("Picture from"), p.details()); // the toy sends no renderedBy, so no "Drawn by" line and never the id
     assert.equal(await startsOf(l3), 1, "two concurrent loads ran the connector once");
@@ -237,7 +237,12 @@ describe("(d) a hanging or crashing connector in the background", () => {
       assert.ok(pageText(await drawn(de)).includes("Drawn by CoCheck from the text"));
       if (name === "hangs after hello") assert.equal(rowsOf(r.home).find((x) => x.filePath.endsWith("x.level3.notes.json"))!.capture, "pending", "the other row did not wait for the hung one");
       const bad = await settledView(s, "x.level3.notes.json");
-      const t = pageText(await drawn(bad));
+      const pg = await drawn(bad, { quietTimers: true });
+      // The failed card is one grey chip, "No change list"; the why is on its hover (CoCheck's words first, then what the connector said).
+      const chip = pg.all.find((n) => n.className.split(/\s+/).includes("chipcav") && n.textContent === "No change list");
+      assert.ok(chip, "the No change list chip is drawn");
+      assert.equal(pg.byId("bodyview").textContent, "No change list", "no sentence beside it");
+      const t = "No change list: " + (chip.getAttribute("title") ?? "") + "\n" + pg.details();
       console.log(`REASON ${name}:`, t);
       assert.ok(t.trim() !== "" && t.includes("toy-hang") && t.includes("could not read the change"), t);
       assert.match(t, reason);

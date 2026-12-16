@@ -130,7 +130,8 @@ export function tinyPng(seed: string, width = 1, height = 1): Buffer {
   };
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2;
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, h[0])]);
+  // all three channels from the seed: one shared byte made two different seeds the same picture once in 256
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, h.subarray(0, 3))]);
   const raw = Buffer.concat(Array.from({ length: height }, () => row));
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
